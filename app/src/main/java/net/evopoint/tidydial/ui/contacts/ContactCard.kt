@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -12,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -44,6 +48,8 @@ fun ContactCard(
     onToggleContact: (Long, List<Long>) -> Unit,
     onCall: (NumberItem) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenContact: () -> Unit = {},
+    onPickCountry: (NumberItem) -> Unit = {},
 ) {
     val items = remember(group) { group.entries.toNumberItems() }
     val selectable = items.filter { it.entry.isSelectable }
@@ -67,7 +73,12 @@ fun ContactCard(
             verticalArrangement = Arrangement.spacedBy(if (allTidy) 0.dp else 2.dp),
         ) {
             Row(
-                modifier = Modifier.padding(8.dp),
+                modifier = Modifier.padding(
+                    start = 8.dp,
+                    top = 4.dp,
+                    bottom = 4.dp,
+                    end = if (allTidy) 4.dp else 0.dp,
+                ),
                 horizontalArrangement = Arrangement.spacedBy(if (allTidy) 12.dp else 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -97,6 +108,14 @@ fun ContactCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                IconButton(onClick = onOpenContact) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_open_in_new),
+                        contentDescription = stringResource(R.string.list_contact_open, group.displayName),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
             items.forEach { item ->
                 NumberRow(
@@ -107,6 +126,7 @@ fun ContactCard(
                     // Tidy cards have a narrower inset; this keeps the call buttons in one column.
                     modifier = if (allTidy) Modifier.padding(end = 4.dp) else Modifier,
                     showAccount = showAccounts,
+                    onPickCountry = { onPickCountry(item) },
                 )
             }
         }

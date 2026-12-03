@@ -103,7 +103,9 @@ sealed interface CallRequest {
 data class BackupUi(
     val enabled: Boolean = false,
     val folderName: String? = null,
+    val folderUri: String? = null,
     val folderAvailable: Boolean = true,
+    val isSavingSnapshot: Boolean = false,
     val error: BackupError? = null,
 )
 
@@ -282,7 +284,18 @@ sealed interface UiEvent {
 
     /** No app could be opened to pick a backup file. */
     data object NoFilePicker : UiEvent
+
+    /** No contacts app could be opened for the chosen contact. */
+    data object OpenContactFailed : UiEvent
+
+    /** An on-demand snapshot finished saving [count] phone numbers. */
+    data class SnapshotSaved(val count: Int) : UiEvent
+
+    /** An on-demand snapshot could not be written. */
+    data class SnapshotFailed(val reason: SnapshotFailureReason = SnapshotFailureReason.WRITE_FAILED) : UiEvent
 }
+
+enum class SnapshotFailureReason { WRITE_FAILED, READ_FAILED, TOO_LARGE }
 
 sealed interface UiAction {
     data class ToggleEntry(val dataId: Long) : UiAction
@@ -343,9 +356,10 @@ sealed interface UiAction {
 
     /**
      * The folder picker returned [uri] (null when cancelled). A chosen folder turns backups on
-     * and continues an update held by [UiState.backupDialog].
+     * and continues an update held by [UiState.backupDialog], or runs an on-demand snapshot when
+     * [takeSnapshot] is true.
      */
-    data class BackupFolderChosen(val uri: String?) : UiAction
+    data class BackupFolderChosen(val uri: String?, val takeSnapshot: Boolean = false) : UiAction
 
     /** Answers the first-update prompt without backups, and continues the update. */
     data object ContinueWithoutBackup : UiAction
@@ -381,4 +395,19 @@ sealed interface UiAction {
 
     /** No app could be opened to pick a backup file. */
     data object FilePickerUnavailable : UiAction
+
+    /**
+     * Overrides the country used to parse and format [dataIds] for this session, or clears the
+     * override when [countryIso] is null or matches the global country.
+     */
+    data class SetCountryOverride(val dataIds: List<Long>, val countryIso: String?) : UiAction
+
+    /** The system Contacts app could not be opened for a contact. */
+    data object OpenContactFailed : UiAction
+
+    /** Writes an on-demand snapshot of every phone number to the configured backup folder. */
+    data object TakeSnapshot : UiAction
+
+    /** The activity moved out of the foreground; external contact edits wait until resume. */
+    data object AppPaused : UiAction
 }

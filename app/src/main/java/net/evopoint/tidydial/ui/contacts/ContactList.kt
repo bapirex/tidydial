@@ -41,6 +41,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import net.evopoint.tidydial.R
+import net.evopoint.tidydial.model.ContactGroup
+import net.evopoint.tidydial.model.NumberItem
 import net.evopoint.tidydial.ui.ContactFilter
 import net.evopoint.tidydial.ui.UiAction
 import net.evopoint.tidydial.ui.UiState
@@ -62,6 +64,8 @@ fun ContactList(
     bottomClearance: Dp,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
+    onOpenContact: (ContactGroup) -> Unit = {},
+    onPickCountry: (NumberItem) -> Unit = {},
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val showsAllTidy = state.showsAllTidy
@@ -107,6 +111,8 @@ fun ContactList(
                     onToggleEntries = { onAction(UiAction.ToggleEntries(it)) },
                     onToggleContact = { id, ids -> onAction(UiAction.ToggleContact(id, ids)) },
                     onCall = { onAction(UiAction.Call(it.dataIds)) },
+                    onOpenContact = { onOpenContact(group) },
+                    onPickCountry = onPickCountry,
                     modifier = Modifier
                         .widthIn(max = MaxContentWidth)
                         .animateItem(),

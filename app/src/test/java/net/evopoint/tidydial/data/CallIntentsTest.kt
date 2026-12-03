@@ -65,4 +65,15 @@ class CallIntentsTest {
         assertEquals("org.example.whatsapp", intent.component!!.packageName)
         assertEquals("org.example.whatsapp.CallActivity", intent.component!!.className)
     }
+
+    @Test
+    fun viewContactIntentUsesLookupUriWhenAvailable() {
+        val withLookup = viewContactIntent(contactId = 7L, lookupKey = "0r7-abc")
+        assertEquals(Intent.ACTION_VIEW, withLookup.action)
+        assertEquals("content://com.android.contacts/contacts/lookup/0r7-abc/7", withLookup.dataString)
+
+        val withoutLookup = viewContactIntent(contactId = 7L, lookupKey = null)
+        assertEquals(Intent.ACTION_VIEW, withoutLookup.action)
+        assertEquals("content://com.android.contacts/contacts/7", withoutLookup.dataString)
+    }
 }

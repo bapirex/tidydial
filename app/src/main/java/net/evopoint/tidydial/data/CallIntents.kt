@@ -3,9 +3,23 @@ package net.evopoint.tidydial.data
 import android.content.ContentUris
 import android.content.Intent
 import android.net.Uri
+import android.provider.ContactsContract
 import android.provider.ContactsContract.Data
 import net.evopoint.tidydial.model.AppChat
 import net.evopoint.tidydial.model.CallOption
+
+/**
+ * Opens the contact in the system Contacts app. Uses the stable lookup URI when available so a
+ * contact that was aggregated or synced still resolves.
+ */
+fun viewContactIntent(contactId: Long, lookupKey: String?): Intent {
+    val uri = if (!lookupKey.isNullOrBlank()) {
+        ContactsContract.Contacts.getLookupUri(contactId, lookupKey)
+    } else {
+        ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contactId)
+    }
+    return Intent(Intent.ACTION_VIEW, uri)
+}
 
 /**
  * The intent that starts this call. The phone app only gets the number filled in (no call

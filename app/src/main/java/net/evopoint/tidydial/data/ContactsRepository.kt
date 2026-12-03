@@ -9,8 +9,11 @@ import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
+import android.database.ContentObserver
 import android.database.Cursor
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.ContactsContract.Data
@@ -20,8 +23,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.withContext
 import net.evopoint.tidydial.R
 import net.evopoint.tidydial.model.AccountInfo
@@ -85,6 +92,16 @@ interface ContactsDataSource {
     suspend fun load(config: FormatConfig): LoadResult
 
     /**
+     * Loads contacts with optional per-row ISO country overrides (`dataId -> countryIso`).
+     * Overrides equal to [FormatConfig.countryIso] are ignored.
+     */
+    suspend fun load(config: FormatConfig, countryOverrides: Map<Long, String>): LoadResult =
+        load(config)
+
+    /** Emits whenever the system contacts provider reports a change. */
+    fun observeChanges(): Flow<Unit> = emptyFlow()
+
+    /**
      * Every non-blank phone row of every account, skipped accounts too, with the identity a
      * backup needs to find it again. Sorted by `dataId`.
      */
@@ -132,7 +149,12 @@ class AndroidContactsRepository(
     private val appContext = context.applicationContext
     private val resolver get() = appContext.contentResolver
 
-    override suspend fun load(config: FormatConfig): LoadResult {
+    override suspend fun load(config: FormatConfig): LoadResult = load(config, emptyMap())
+
+    override suspend fun load(
+        config: FormatConfig,
+        countryOverrides: Map<Long, String>,
+    ): LoadResult {
         if (!hasPermission(Manifest.permission.READ_CONTACTS)) return LoadResult.PermissionDenied
         val snapshot = try {
             withContext(ioDispatcher) { readSnapshot() }
@@ -147,7 +169,25 @@ class AndroidContactsRepository(
         if (snapshot == null) {
             return LoadResult.Error(IllegalStateException("Contacts provider unavailable"))
         }
-        return withContext(defaultDispatcher) { buildResult(snapshot, config) }
+        return withContext(defaultDispatcher) { buildResult(snapshot, config, countryOverrides) }
+    }
+
+    override fun observeChanges(): Flow<Unit> = callbackFlow {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                trySend(Unit)
+            }
+        }
+        val registered = try {
+            resolver.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, observer)
+            true
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Could not observe contact changes", e)
+            false
+        }
+        awaitClose {
+            if (registered) resolver.unregisterContentObserver(observer)
+        }
     }
 
     override suspend fun apply(
@@ -218,6 +258,7 @@ class AndroidContactsRepository(
         val dataId: Long,
         val rawContactId: Long,
         val contactId: Long,
+        val lookupKey: String?,
         val displayName: String?,
         val number: String,
         val type: Int,
@@ -236,6 +277,7 @@ class AndroidContactsRepository(
             val idIdx = c.getColumnIndexOrThrow(Phone._ID)
             val rawIdx = c.getColumnIndex(Phone.RAW_CONTACT_ID)
             val contactIdx = c.getColumnIndex(Phone.CONTACT_ID)
+            val lookupIdx = c.getColumnIndex(Phone.LOOKUP_KEY)
             val nameIdx = c.getColumnIndex(Phone.DISPLAY_NAME_PRIMARY)
             val numberIdx = c.getColumnIndexOrThrow(Phone.NUMBER)
             val typeIdx = c.getColumnIndex(Phone.TYPE)
@@ -250,6 +292,7 @@ class AndroidContactsRepository(
                     dataId = c.getLong(idIdx),
                     rawContactId = c.longAt(rawIdx),
                     contactId = c.longAt(contactIdx),
+                    lookupKey = c.stringAt(lookupIdx)?.takeIf { it.isNotBlank() },
                     displayName = c.stringAt(nameIdx),
                     number = number,
                     type = if (typeIdx >= 0 && !c.isNull(typeIdx)) c.getInt(typeIdx) else Phone.TYPE_OTHER,
@@ -314,7 +357,11 @@ class AndroidContactsRepository(
         return labels
     }
 
-    private suspend fun buildResult(snapshot: Snapshot, config: FormatConfig): LoadResult.Success {
+    private suspend fun buildResult(
+        snapshot: Snapshot,
+        config: FormatConfig,
+        countryOverrides: Map<Long, String>,
+    ): LoadResult.Success {
         val scopeContext = currentCoroutineContext()
         val resources = appContext.resources
         val unknownName = appContext.getString(R.string.unknown_contact_name)
@@ -324,12 +371,18 @@ class AndroidContactsRepository(
         }
         val counts = LinkedHashMap<String, Int>()
         val entries = ArrayList<PhoneEntry>(snapshot.rows.size)
+        val globalCountry = config.countryIso.uppercase(Locale.ROOT)
 
         snapshot.rows.forEachIndexed { index, row ->
             if (index % CANCEL_CHECK_INTERVAL == 0) scopeContext.ensureActive()
             counts[row.accountType] = (counts[row.accountType] ?: 0) + 1
             if (row.accountType in config.excludedAccountTypes) return@forEachIndexed
-            val result = formatter.format(row.number, config)
+            val overrideIso = countryOverrides[row.dataId]
+                ?.trim()
+                ?.uppercase(Locale.ROOT)
+                ?.takeIf { it.isNotEmpty() && it != globalCountry }
+            val effectiveConfig = if (overrideIso != null) config.copy(countryIso = overrideIso) else config
+            val result = formatter.format(row.number, effectiveConfig)
             entries += PhoneEntry(
                 dataId = row.dataId,
                 rawContactId = row.rawContactId,
@@ -342,6 +395,9 @@ class AndroidContactsRepository(
                 accountLabel = labelFor(row.accountType),
                 isValid = result.isValid,
                 isModified = result.isModified,
+                lookupKey = row.lookupKey,
+                assumedCountryIso = result.assumedCountryIso,
+                countryOverrideIso = overrideIso,
             )
         }
 
@@ -349,7 +405,7 @@ class AndroidContactsRepository(
         val accounts = counts
             .map { (type, count) -> AccountInfo(type, labelFor(type), count) }
             .sortedWith { a, b -> collator.compare(a.label, b.label) }
-        return LoadResult.Success(entries, accounts)
+        return LoadResult.Success(markDuplicates(entries), accounts)
     }
 
     private fun accountLabel(type: String, authenticatorLabels: Map<String, String>): String =
@@ -697,6 +753,7 @@ class AndroidContactsRepository(
             Phone._ID,
             Phone.RAW_CONTACT_ID,
             Phone.CONTACT_ID,
+            Phone.LOOKUP_KEY,
             Phone.DISPLAY_NAME_PRIMARY,
             Phone.NUMBER,
             Phone.TYPE,
@@ -782,6 +839,30 @@ class AndroidContactsRepository(
                 ?: type.substringAfterLast('.').ifBlank { type }
             return segment.replaceFirstChar { it.titlecase(Locale.getDefault()) }
         }
+    }
+}
+
+/**
+ * Flags modified entries whose formatted number will collide with another valid phone row
+ * on the same raw contact (same account) that currently holds a different string.
+ */
+internal fun markDuplicates(entries: List<PhoneEntry>): List<PhoneEntry> {
+    val duplicateIds = HashSet<Long>()
+    entries.asSequence()
+        .filter { it.isValid }
+        .groupBy { it.rawContactId to it.formattedNumber.trim() }
+        .values
+        .forEach { bucket ->
+            if (bucket.size > 1 &&
+                bucket.any { it.isModified } &&
+                bucket.map { it.originalNumber.trim() }.distinct().size > 1
+            ) {
+                bucket.forEach { if (it.isModified) duplicateIds += it.dataId }
+            }
+        }
+    if (duplicateIds.isEmpty()) return entries
+    return entries.map { entry ->
+        if (entry.dataId in duplicateIds) entry.copy(willDuplicate = true) else entry
     }
 }
 

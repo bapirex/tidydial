@@ -31,6 +31,8 @@ class ContactCardTest {
     val composeRule = createComposeRule()
 
     private val actions = mutableListOf<UiAction>()
+    private val openedContacts = mutableListOf<Long>()
+    private val countryPickerItems = mutableListOf<List<Long>>()
 
     private fun setList(state: UiState) {
         composeRule.setContent {
@@ -40,6 +42,8 @@ class ContactCardTest {
                     onAction = { actions += it },
                     contentPadding = PaddingValues(),
                     bottomClearance = 16.dp,
+                    onOpenContact = { openedContacts += it.contactId },
+                    onPickCountry = { countryPickerItems += it.dataIds },
                 )
             }
         }
@@ -65,7 +69,7 @@ class ContactCardTest {
         // One row (and one checkbox) for the number stored in Google and Google Meet.
         composeRule.onAllNodesWithText("Casey Demo").assertCountEquals(1)
         val row = composeRule.onNodeWithContentDescription(
-            "Mobile, Google and Google Meet, 4155550133 will become +1 415-555-0133",
+            "Mobile, Google and Google Meet, 4155550133 will become +1 415-555-0133, Assumes US",
         )
         row.assertIsOn()
         row.performClick()
@@ -76,7 +80,7 @@ class ContactCardTest {
     fun partlySelectedDuplicateShowsUnchecked() {
         setList(SampleData.uiState(entries = SampleData.mostlyTidyEntries, selection = setOf(1301L)))
         composeRule.onNodeWithContentDescription(
-            "Mobile, Google and Google Meet, 4155550133 will become +1 415-555-0133",
+            "Mobile, Google and Google Meet, 4155550133 will become +1 415-555-0133, Assumes US",
         ).assertIsOff()
     }
 
@@ -111,7 +115,7 @@ class ContactCardTest {
         // One call for the merged number; the row's checkbox state is untouched.
         assertEquals(listOf(UiAction.Call(listOf(1301L, 1302L))), actions)
         composeRule.onNodeWithContentDescription(
-            "Mobile, Google and Google Meet, 4155550133 will become +1 415-555-0133",
+            "Mobile, Google and Google Meet, 4155550133 will become +1 415-555-0133, Assumes US",
         ).assertIsOn()
     }
 
@@ -133,5 +137,42 @@ class ContactCardTest {
             .fetchSemanticsNode().touchBoundsInRoot
         val min = with(composeRule.density) { 48.dp.toPx() }
         assertTrue("touch target ${bounds.size}", bounds.width >= min - 1 && bounds.height >= min - 1)
+    }
+
+    @Test
+    fun openContactButtonReportsContact() {
+        setList(SampleData.uiState(filter = ContactFilter.INVALID))
+        composeRule.onNodeWithContentDescription("Open Dana Testperson in Contacts").performClick()
+        assertEquals(listOf(4L), openedContacts)
+    }
+
+    @Test
+    fun countryButtonAppearsOnInvalidAndAssumedRowsButNotExplicitForeign() {
+        setList(SampleData.uiState(filter = ContactFilter.ALL))
+        // Invalid number offers country picker.
+        composeRule.onNodeWithContentDescription("Change country for 555-01").performClick()
+        // Assumed US number offers country picker.
+        composeRule.onNodeWithContentDescription("Change country for +1 212-555-0101").performClick()
+        // Explicit +44 number does not offer country picker.
+        composeRule.onNodeWithContentDescription("Change country for +44 20 7946 0958").assertDoesNotExist()
+        assertEquals(listOf(listOf(401L), listOf(101L)), countryPickerItems)
+    }
+
+    @Test
+    fun duplicateWarningAndCountryOverrideShowInRowAndTalkBack() {
+        val entries = listOf(
+            SampleData.entries.first().copy(
+                dataId = 9001L,
+                originalNumber = "02079460123",
+                formattedNumber = "+44 20 7946 0123",
+                assumedCountryIso = "GB",
+                countryOverrideIso = "GB",
+                willDuplicate = true,
+            ),
+        )
+        setList(SampleData.uiState(entries = entries, selection = setOf(9001L)))
+        composeRule.onNodeWithContentDescription(
+            "Mobile, Google, 02079460123 will become +44 20 7946 0123, Using GB, Matches another number on this contact",
+        ).assertExists()
     }
 }

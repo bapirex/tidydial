@@ -478,6 +478,36 @@ class BackupManagerTest {
         assertEquals(BackupManager.RestoreOutcome.ContactsFailed, manager.prepareRestore(backup, "US"))
     }
 
+    @Test
+    fun takeSnapshotWritesAllRowsEvenWhenAutoBackupsAreOff() = runTest(dispatcher) {
+        backupsOn()
+        settings.setBackupEnabled(false)
+
+        val outcome = manager.takeSnapshot("US")
+
+        assertEquals(
+            BackupManager.SnapshotOutcome.Written("TidyDial snapshot 2026-10-31 090412.json", count = 3),
+            outcome,
+        )
+        val snapshot = file(0) as BackupFile.Snapshot
+        assertEquals(listOf(101L, 601L, 1402L), snapshot.entries.map { it.row.dataId })
+        assertEquals(FOLDER, settings.backup.first().snapshotFolderUri)
+    }
+
+    @Test
+    fun takeSnapshotReportsMissingFolderAndPermissionDenied() = runTest(dispatcher) {
+        assertEquals(
+            BackupManager.SnapshotOutcome.Failed(BackupFailure.NO_FOLDER),
+            manager.takeSnapshot("US"),
+        )
+        backupsOn()
+        contacts.result = PhoneRowsResult.PermissionDenied
+        assertEquals(
+            BackupManager.SnapshotOutcome.PermissionDenied,
+            manager.takeSnapshot("US"),
+        )
+    }
+
     // endregion
 
     private inner class FakeRows : ContactsDataSource {

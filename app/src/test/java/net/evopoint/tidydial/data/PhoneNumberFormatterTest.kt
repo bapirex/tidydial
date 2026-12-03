@@ -430,4 +430,27 @@ class PhoneNumberFormatterTest {
         assertFalse(formatter.isSameDialledNumber("555-01,1", "555-01,2", "US"))
         assertTrue(formatter.isSameDialledNumber("555-01;1", "555 01,1", "US"))
     }
+
+    @Test
+    fun unifySpacingReformatsNumbersDifferingOnlyInSpaces() {
+        val strictNz = FormatConfig(countryIso = "NZ", formatStyle = NumberFormatStyle.INTERNATIONAL, unifySpacing = true)
+        assertFormatted("+64 27 412 3456", strictNz, "+64 274 123 456")
+        val strictNational = FormatConfig(countryIso = "NZ", formatStyle = NumberFormatStyle.NATIONAL, unifySpacing = true)
+        assertFormatted("027 412 3456", strictNational, "0274 123 456")
+    }
+
+    @Test
+    fun assumedCountryIsoIsSetOnlyWhenAddingDefaultCountryCode() {
+        assertEquals("US", formatter.format("2125550199", us(NumberFormatStyle.INTERNATIONAL)).assumedCountryIso)
+        assertEquals("US", formatter.format("2125550199", us(NumberFormatStyle.E164)).assumedCountryIso)
+        assertEquals("US", formatter.format("2125550199", us(NumberFormatStyle.RFC3966)).assumedCountryIso)
+        // National format keeps the number local without prepending a country code.
+        assertNull(formatter.format("2125550199", us(NumberFormatStyle.NATIONAL)).assumedCountryIso)
+        // Explicit country code in input: not assumed.
+        assertNull(formatter.format("+442079460958", us()).assumedCountryIso)
+        assertNull(formatter.format("+12125550199", us()).assumedCountryIso)
+        // Unchanged and invalid numbers never report an assumed country.
+        assertNull(formatter.format("+1 212-555-0199", us()).assumedCountryIso)
+        assertNull(formatter.format("555-01", us()).assumedCountryIso)
+    }
 }

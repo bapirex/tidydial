@@ -39,6 +39,9 @@ fun TidyDialApp(viewModel: MainViewModel, modifier: Modifier = Modifier) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.onAction(UiAction.PermissionRechecked(context.hasContactsPermission()))
     }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        viewModel.onAction(UiAction.AppPaused)
+    }
 
     val route = when (state.permission) {
         PermissionStatus.Unknown -> Route.Blank

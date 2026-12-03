@@ -214,6 +214,32 @@ class ContactsScreenScreenshotTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h1000dp-xxhdpi")
+    fun invalidAndOverrides() {
+        val entries = listOf(
+            SampleData.entries.first { it.dataId == 701L }, // invalid UK local under US config
+            SampleData.entries.first { it.dataId == 701L }.copy(
+                dataId = 702L,
+                contactId = 8L,
+                displayName = "Harper Override",
+                formattedNumber = "+44 20 7946 0123",
+                isValid = true,
+                isModified = true,
+                assumedCountryIso = "GB",
+                countryOverrideIso = "GB",
+            ),
+            SampleData.entries.first { it.dataId == 101L }.copy(
+                dataId = 703L,
+                contactId = 9L,
+                displayName = "Indigo Duplicate",
+                willDuplicate = true,
+            ),
+        )
+        setScreen(SampleData.uiState(entries = entries, selection = setOf(702L, 703L)))
+        captureRoot("invalid_and_overrides")
+    }
+
+    @Test
     fun empty() {
         setScreen(SampleData.uiState(entries = emptyList(), selection = emptySet()))
         captureRoot("empty")

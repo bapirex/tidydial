@@ -4,6 +4,7 @@ data class ContactGroup(
     val contactId: Long,
     val displayName: String,
     val entries: List<PhoneEntry>,
+    val lookupKey: String? = null,
 ) {
     val initials: String = initialsOf(displayName)
 
@@ -31,7 +32,12 @@ fun List<PhoneEntry>.groupByContact(): List<ContactGroup> {
         groups.getOrPut(entry.contactId) { mutableListOf() }.add(entry)
     }
     return groups.map { (contactId, entries) ->
-        ContactGroup(contactId, entries.first().displayName, entries)
+        ContactGroup(
+            contactId = contactId,
+            displayName = entries.first().displayName,
+            entries = entries,
+            lookupKey = entries.firstNotNullOfOrNull { it.lookupKey },
+        )
     }
 }
 
@@ -58,6 +64,17 @@ data class NumberItem(val entries: List<PhoneEntry>) {
 
 /** Collapses rows with the same number, type and status into one [NumberItem], keeping order. */
 fun List<PhoneEntry>.toNumberItems(): List<NumberItem> =
-    groupBy { listOf(it.originalNumber, it.formattedNumber, it.typeLabel, it.isValid, it.isModified) }
+    groupBy {
+        listOf(
+            it.originalNumber,
+            it.formattedNumber,
+            it.typeLabel,
+            it.isValid,
+            it.isModified,
+            it.assumedCountryIso,
+            it.countryOverrideIso,
+            it.willDuplicate,
+        )
+    }
         .values
         .map(::NumberItem)
