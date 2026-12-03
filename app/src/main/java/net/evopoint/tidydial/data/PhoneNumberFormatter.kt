@@ -29,6 +29,7 @@ class PhoneNumberFormatter(
         val formattedNumber: String,
         val isValid: Boolean,
         val isModified: Boolean,
+        val assumedCountryIso: String? = null,
     )
 
     fun format(rawNumber: String, config: FormatConfig): FormattedResult {
@@ -67,10 +68,17 @@ class PhoneNumberFormatter(
             base + separatorFor(config.extensionDelimiter, split.delimiter) + split.rest
         }
 
-        return if (result == trimmed || differsOnlyInGrouping(trimmed, result)) {
+        return if (result == trimmed || (!config.unifySpacing && differsOnlyInGrouping(trimmed, result))) {
             unchanged(rawNumber, isValid = true)
         } else {
-            FormattedResult(result, isValid = true, isModified = true)
+            val addedCountryCode = parsed.countryCodeSource == CountryCodeSource.FROM_DEFAULT_COUNTRY &&
+                (base.startsWith('+') || base.startsWith("tel:+", ignoreCase = true))
+            FormattedResult(
+                formattedNumber = result,
+                isValid = true,
+                isModified = true,
+                assumedCountryIso = if (addedCountryCode) region else null,
+            )
         }
     }
 

@@ -5,6 +5,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import net.evopoint.tidydial.data.BackupReadError
+import net.evopoint.tidydial.ui.SnapshotFailureReason
 import net.evopoint.tidydial.ui.UiAction
 import net.evopoint.tidydial.ui.UiEvent
 import org.junit.Assert.assertEquals
@@ -180,5 +181,32 @@ class SnackbarMessagesTest {
         assertEquals("Settings", spec.actionLabel)
         assertEquals(UiAction.OpenAppSettings, spec.action)
         assertEquals(SnackbarDuration.Long, spec.duration)
+    }
+
+    @Test
+    fun openContactAndSnapshotEventsFormatMessages() {
+        assertEquals(
+            "No contacts app found",
+            UiEvent.OpenContactFailed.toSnackbarSpec(resources).message,
+        )
+        assertEquals(
+            "Backed up 1 number",
+            UiEvent.SnapshotSaved(1).toSnackbarSpec(resources).message,
+        )
+        assertEquals(
+            "Backed up 42 numbers",
+            UiEvent.SnapshotSaved(42).toSnackbarSpec(resources).message,
+        )
+        val readFailed = UiEvent.SnapshotFailed(SnapshotFailureReason.READ_FAILED).toSnackbarSpec(resources)
+        assertEquals("Couldn’t read your contacts to back them up", readFailed.message)
+        assertEquals(UiAction.TakeSnapshot, readFailed.action)
+        assertEquals(
+            "Couldn’t save the backup. Check your backup folder in Format options.",
+            UiEvent.SnapshotFailed(SnapshotFailureReason.WRITE_FAILED).toSnackbarSpec(resources).message,
+        )
+        assertEquals(
+            "Your contacts hold too many numbers for a backup TidyDial could restore",
+            UiEvent.SnapshotFailed(SnapshotFailureReason.TOO_LARGE).toSnackbarSpec(resources).message,
+        )
     }
 }

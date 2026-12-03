@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -68,14 +71,16 @@ fun NumberRow(
     onCall: () -> Unit,
     modifier: Modifier = Modifier,
     showAccount: Boolean = true,
+    onPickCountry: () -> Unit = {},
 ) {
     val entry = item.entry
     val description = rowDescription(item)
     if (entry.isValid && !entry.isModified) {
-        TidyNumberRow(item, description, showAccount, onCall, modifier)
+        TidyNumberRow(item, description, showAccount, onCall, onPickCountry, modifier)
         return
     }
     val selectable = entry.isSelectable
+    val canPickCountry = !entry.isValid || entry.assumedCountryIso != null || entry.countryOverrideIso != null
     val haptics = LocalHapticFeedback.current
     val motion = MaterialTheme.motionScheme
     val tint by animateColorAsState(
@@ -99,42 +104,61 @@ fun NumberRow(
     } else {
         Modifier.clearAndSetSemantics { contentDescription = description }
     }
-    Row(
+    Column(
         modifier = modifier
             .clip(RowShape)
             .background(tint),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // The toggle and its TalkBack sentence stop before the call button, so both stay reachable.
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .then(interaction)
-                .heightIn(min = 56.dp)
-                .padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                NumberLabels(entry.typeLabel, item.accountLabels)
-                if (!entry.isValid) {
-                    Text(entry.originalNumber, style = PhoneNumberTextStyles.large)
-                    StatusLine(
-                        iconRes = R.drawable.ic_error,
-                        text = stringResource(R.string.list_number_invalid),
-                        color = MaterialTheme.colorScheme.error,
-                    )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // The toggle and its TalkBack sentence stop before the call button, so both stay reachable.
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .then(interaction)
+                    .heightIn(min = 56.dp)
+                    .padding(
+                        start = 12.dp,
+                        top = 8.dp,
+                        bottom = if (canPickCountry) 2.dp else 8.dp,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    NumberLabels(entry.typeLabel, item.accountLabels)
+                    if (!entry.isValid) {
+                        Text(entry.originalNumber, style = PhoneNumberTextStyles.large)
+                        StatusLine(
+                            iconRes = R.drawable.ic_error,
+                            text = stringResource(R.string.list_number_invalid),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    } else {
+                        NumberChange(entry)
+                        if (entry.willDuplicate) {
+                            StatusLine(
+                                iconRes = R.drawable.ic_info,
+                                text = stringResource(R.string.list_number_will_duplicate),
+                                color = MaterialTheme.colorScheme.tertiary,
+                            )
+                        }
+                    }
+                }
+                if (selectable) {
+                    // The row itself is the toggle; the checkbox only shows the state.
+                    Checkbox(checked = selected, onCheckedChange = null, modifier = Modifier.padding(12.dp))
                 } else {
-                    NumberChange(entry)
+                    Spacer(Modifier.width(8.dp))
                 }
             }
-            if (selectable) {
-                // The row itself is the toggle; the checkbox only shows the state.
-                Checkbox(checked = selected, onCheckedChange = null, modifier = Modifier.padding(12.dp))
-            } else {
-                Spacer(Modifier.width(8.dp))
-            }
+            CallButton(item, onCall)
         }
-        CallButton(item, onCall)
+        if (canPickCountry) {
+            CountryChip(
+                item = item,
+                onPickCountry = onPickCountry,
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 4.dp),
+            )
+        }
     }
 }
 
@@ -150,53 +174,121 @@ private fun TidyNumberRow(
     description: String,
     showAccount: Boolean,
     onCall: () -> Unit,
+    onPickCountry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .clearAndSetSemantics { contentDescription = description }
-                .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            FlowRow(
-                modifier = Modifier.weight(1f),
+    val overrideIso = item.entry.countryOverrideIso
+    Column(modifier = modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clearAndSetSemantics { contentDescription = description }
+                    .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = if (overrideIso != null) 0.dp else 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = item.entry.formattedNumber,
-                    style = PhoneNumberTextStyles.large,
-                )
-                // One FlowRow item, so the whole group wraps as a unit; it only breaks internally
-                // when it is wider than a full line on its own.
                 FlowRow(
+                    modifier = Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = item.entry.typeLabel,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
+                        text = item.entry.formattedNumber,
+                        style = PhoneNumberTextStyles.large,
                     )
-                    if (showAccount) item.accountLabels.forEach { AccountBadge(it) }
+                    // One FlowRow item, so the whole group wraps as a unit; it only breaks internally
+                    // when it is wider than a full line on its own.
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = item.entry.typeLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                        if (showAccount) item.accountLabels.forEach { AccountBadge(it) }
+                    }
                 }
+                Icon(
+                    imageVector = CheckIcon,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
             }
-            Icon(
-                imageVector = CheckIcon,
-                contentDescription = null,
-                tint = scheme.primary,
-                modifier = Modifier.size(18.dp),
+            CallButton(item, onCall)
+        }
+        if (overrideIso != null) {
+            CountryChip(
+                item = item,
+                onPickCountry = onPickCountry,
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 4.dp),
             )
         }
-        CallButton(item, onCall)
     }
+}
+
+/**
+ * Self-labeled chip to reinterpret [item]'s number under a different country without changing
+ * the global setting. Sits outside the toggleable row so TalkBack and touch targets stay separate.
+ */
+@Composable
+private fun CountryChip(
+    item: NumberItem,
+    onPickCountry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val entry = item.entry
+    val number = if (entry.isValid) entry.formattedNumber else entry.originalNumber
+    val label = when {
+        entry.countryOverrideIso != null ->
+            stringResource(R.string.list_number_override_country, entry.countryOverrideIso)
+
+        entry.assumedCountryIso != null ->
+            stringResource(R.string.list_number_assumed_country, entry.assumedCountryIso)
+
+        else -> stringResource(R.string.list_number_try_country)
+    }
+    val actionDescription = stringResource(R.string.list_number_change_country, number)
+    val scheme = MaterialTheme.colorScheme
+    val isOverride = entry.countryOverrideIso != null
+    val isAssumed = !isOverride && entry.assumedCountryIso != null
+    AssistChip(
+        onClick = onPickCountry,
+        label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+        leadingIcon = {
+            Icon(
+                painter = painterResource(R.drawable.ic_public),
+                contentDescription = null,
+                modifier = Modifier.size(AssistChipDefaults.IconSize),
+            )
+        },
+        colors = when {
+            isOverride -> AssistChipDefaults.assistChipColors(
+                containerColor = scheme.primaryContainer,
+                labelColor = scheme.onPrimaryContainer,
+                leadingIconContentColor = scheme.onPrimaryContainer,
+            )
+
+            isAssumed -> AssistChipDefaults.assistChipColors(
+                containerColor = scheme.tertiaryContainer,
+                labelColor = scheme.onTertiaryContainer,
+                leadingIconContentColor = scheme.onTertiaryContainer,
+            )
+
+            else -> AssistChipDefaults.assistChipColors()
+        },
+        border = if (isOverride || isAssumed) null else AssistChipDefaults.assistChipBorder(enabled = true),
+        modifier = modifier.semantics(mergeDescendants = true) {
+            contentDescription = actionDescription
+        },
+    )
 }
 
 /**
@@ -220,7 +312,7 @@ private fun CallButton(item: NumberItem, onCall: () -> Unit) {
 private fun rowDescription(item: NumberItem): String {
     val entry = item.entry
     val accounts = joinLabels(item.accountLabels)
-    return when {
+    var sentence = when {
         !entry.isValid -> stringResource(
             R.string.list_number_invalid_description,
             entry.typeLabel,
@@ -243,6 +335,27 @@ private fun rowDescription(item: NumberItem): String {
             entry.formattedNumber,
         )
     }
+    if (entry.countryOverrideIso != null) {
+        sentence = stringResource(
+            R.string.list_number_description_extra,
+            sentence,
+            stringResource(R.string.list_number_override_country, entry.countryOverrideIso),
+        )
+    } else if (entry.assumedCountryIso != null) {
+        sentence = stringResource(
+            R.string.list_number_description_extra,
+            sentence,
+            stringResource(R.string.list_number_assumed_country, entry.assumedCountryIso),
+        )
+    }
+    if (entry.willDuplicate) {
+        sentence = stringResource(
+            R.string.list_number_description_extra,
+            sentence,
+            stringResource(R.string.list_number_will_duplicate),
+        )
+    }
+    return sentence
 }
 
 /** "Google", "Google and Google Meet", "A, B and C" in the user's language. */

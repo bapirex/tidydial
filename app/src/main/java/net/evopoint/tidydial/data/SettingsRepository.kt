@@ -76,6 +76,7 @@ class SettingsRepository(
             prefs[KEY_STYLE] = config.formatStyle.name
             prefs[KEY_DELIMITER] = config.extensionDelimiter.name
             prefs[KEY_PRESERVE_SHORT] = config.preserveShortNumbers
+            prefs[KEY_UNIFY_SPACING] = config.unifySpacing
             prefs[KEY_EXCLUDED_ACCOUNTS] = config.excludedAccountTypes
         }
     }
@@ -137,6 +138,7 @@ class SettingsRepository(
                 ?.let { name -> ExtensionDelimiter.entries.firstOrNull { it.name == name } }
                 ?: defaults.extensionDelimiter,
             preserveShortNumbers = this[KEY_PRESERVE_SHORT] ?: defaults.preserveShortNumbers,
+            unifySpacing = this[KEY_UNIFY_SPACING] ?: defaults.unifySpacing,
             excludedAccountTypes = this[KEY_EXCLUDED_ACCOUNTS] ?: defaults.excludedAccountTypes,
         )
     }
@@ -148,6 +150,7 @@ class SettingsRepository(
         private val KEY_STYLE = stringPreferencesKey("format_style")
         private val KEY_DELIMITER = stringPreferencesKey("extension_delimiter")
         private val KEY_PRESERVE_SHORT = booleanPreferencesKey("preserve_short_numbers")
+        private val KEY_UNIFY_SPACING = booleanPreferencesKey("unify_spacing")
         private val KEY_EXCLUDED_ACCOUNTS = stringSetPreferencesKey("excluded_account_types")
 
         /** Absent until the user answered the backup prompt. */

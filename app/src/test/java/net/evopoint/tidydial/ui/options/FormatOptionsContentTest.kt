@@ -51,6 +51,7 @@ class FormatOptionsContentTest {
     private var backup by mutableStateOf(BackupUi())
     private val backupToggles = mutableListOf<Boolean>()
     private var folderClicks = 0
+    private var snapshotClicks = 0
     private var restoreClicks = 0
     private var permissions by mutableStateOf(PermissionsUi())
     private val permissionActions = mutableListOf<PermissionAction>()
@@ -70,6 +71,7 @@ class FormatOptionsContentTest {
                     backup = backup,
                     onBackupEnabledChange = { backupToggles += it },
                     onChooseBackupFolder = { folderClicks++ },
+                    onTakeSnapshot = { snapshotClicks++ },
                     onRestoreBackup = { restoreClicks++ },
                     permissions = permissions,
                     onPermissionAction = { permissionActions += it },
@@ -132,6 +134,18 @@ class FormatOptionsContentTest {
     }
 
     @Test
+    fun spacingRowIsOneSwitch() {
+        setContent()
+        val row = composeRule.onNodeWithText("Reformat spacing differences").performScrollTo()
+        row.assert(hasRole(Role.Switch)).assertIsOff()
+
+        row.performClick()
+
+        assertEquals(true, draft.unifySpacing)
+        row.assertIsOn()
+    }
+
+    @Test
     fun accountSwitchesToggleExclusion() {
         setContent()
         composeRule.onNodeWithText("WhatsApp", substring = true).performScrollTo().assertIsOn()
@@ -153,10 +167,19 @@ class FormatOptionsContentTest {
             .assert(hasRole(Role.Switch))
             .assertIsOff()
             .performClick()
+        composeRule.onNodeWithText("Back up now").performScrollTo().performClick()
         composeRule.onNodeWithText("Restore from a backup…").performScrollTo().performClick()
 
         assertEquals(listOf(true), backupToggles)
+        assertEquals(1, snapshotClicks)
         assertEquals(1, restoreClicks)
+    }
+
+    @Test
+    fun backUpNowDisablesWhileSaving() {
+        backup = BackupUi(enabled = true, folderName = "TidyDial backups", isSavingSnapshot = true)
+        setContent()
+        composeRule.onNodeWithText("Saving backup…").performScrollTo().assertExists()
     }
 
     @Test
@@ -231,6 +254,7 @@ class FormatOptionsContentTest {
             formatStyle = NumberFormatStyle.RFC3966,
             extensionDelimiter = ExtensionDelimiter.KEEP_ORIGINAL,
             preserveShortNumbers = false,
+            unifySpacing = true,
             excludedAccountTypes = setOf("com.google", ""),
         )
         val saved = with(FormatConfigSaver) { SaverScope { true }.save(config) }!!

@@ -115,6 +115,7 @@ class MainViewModel(
     private val selection = MutableStateFlow<Set<Long>>(emptySet())
     private val filter = MutableStateFlow(ContactFilter.ALL)
     private val query = MutableStateFlow("")
+    private val countryOverrides = MutableStateFlow<Map<Long, String>>(emptyMap())
 
     /**
      * What the Selected filter shows: the selection when the filter, search or data last changed.
@@ -133,6 +134,10 @@ class MainViewModel(
     private var updateJob: Job? = null
     private var callJob: Job? = null
     private var restoreJob: Job? = null
+    private var snapshotJob: Job? = null
+    private var observeJob: Job? = null
+    private var isResumed = false
+    private var contactsDirty = false
 
     /** What [UiState.restore] would write once confirmed. */
     private var pendingRestore: RestorePlan? = null
@@ -218,6 +223,7 @@ class MainViewModel(
                         backup = it.backup.copy(
                             enabled = prefs.enabled,
                             folderName = prefs.folderName,
+                            folderUri = prefs.folderUri,
                             folderAvailable = available,
                         ),
                     )
@@ -267,7 +273,7 @@ class MainViewModel(
             }
             // The UI opens the settings itself.
             UiAction.OpenAppSettings -> Unit
-            is UiAction.BackupFolderChosen -> onBackupFolderChosen(action.uri)
+            is UiAction.BackupFolderChosen -> onBackupFolderChosen(action.uri, action.takeSnapshot)
             UiAction.ContinueWithoutBackup -> continueWithoutBackup()
             UiAction.UpdateWithoutBackup -> {
                 status.update { it.copy(backupDialog = null, backup = it.backup.copy(error = null)) }
@@ -291,6 +297,10 @@ class MainViewModel(
 
             UiAction.FolderPickerUnavailable -> setBackupError(BackupError.NO_PICKER)
             UiAction.FilePickerUnavailable -> eventChannel.trySend(UiEvent.NoFilePicker)
+            is UiAction.SetCountryOverride -> setCountryOverride(action.dataIds, action.countryIso)
+            UiAction.OpenContactFailed -> eventChannel.trySend(UiEvent.OpenContactFailed)
+            UiAction.TakeSnapshot -> takeSnapshot()
+            UiAction.AppPaused -> isResumed = false
         }
     }
 
@@ -337,7 +347,13 @@ class MainViewModel(
             }
             try {
                 val config = settings.config.first()
-                when (val result = contacts.load(config)) {
+                val overrides = countryOverrides.value
+                val result = if (overrides.isEmpty()) {
+                    contacts.load(config)
+                } else {
+                    contacts.load(config, overrides)
+                }
+                when (result) {
                     is LoadResult.Success -> onLoaded(result)
                     LoadResult.PermissionDenied -> onPermissionLost()
                     is LoadResult.Error -> {
@@ -372,6 +388,24 @@ class MainViewModel(
             }
         }
         loaded.value = next
+    }
+
+    private fun setCountryOverride(dataIds: List<Long>, countryIso: String?) {
+        if (dataIds.isEmpty()) return
+        val normalized = countryIso?.trim()?.uppercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+        viewModelScope.launch {
+            val globalCountry = settings.config.first().countryIso.uppercase(Locale.ROOT)
+            countryOverrides.update { current ->
+                val next = HashMap(current)
+                if (normalized == null || normalized == globalCountry) {
+                    dataIds.forEach { next.remove(it) }
+                } else {
+                    dataIds.forEach { next[it] = normalized }
+                }
+                next
+            }
+            load()
+        }
     }
 
     private fun updateConfig(config: FormatConfig) {
@@ -522,6 +556,12 @@ class MainViewModel(
 
             is RunResult.Done -> {
                 val result = outcome.result
+                if (result.journal.isNotEmpty()) {
+                    val updatedIds = result.journal.mapTo(HashSet()) { it.dataId }
+                    countryOverrides.update { current ->
+                        if (current.isEmpty()) current else current.filterKeys { it !in updatedIds }
+                    }
+                }
                 eventChannel.trySend(
                     when (kind) {
                         ProgressKind.APPLY -> UiEvent.Updated(result.updated, result.skippedChanged, result.failed)
@@ -562,7 +602,7 @@ class MainViewModel(
      * Keeps access to the picked folder and turns backups on. An update held by the backup prompt
      * or a failed backup continues with it.
      */
-    private fun onBackupFolderChosen(uri: String?) {
+    private fun onBackupFolderChosen(uri: String?, takeSnapshot: Boolean = false) {
         // Cancelled: a prompt or dialog stays open for another choice.
         if (uri == null) return
         setBackupError(null)
@@ -588,8 +628,48 @@ class MainViewModel(
                 status.update { it.copy(backupDialog = null) }
                 // The dialog is modal, so the selection is still the one the user confirmed.
                 applySelected()
+            } else if (takeSnapshot) {
+                takeSnapshot()
             }
         }
+    }
+
+    private fun takeSnapshot() {
+        if (isBusy() || snapshotJob?.isActive == true) return
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            status.update { it.copy(backup = it.backup.copy(isSavingSnapshot = true, error = null)) }
+            try {
+                val country = settings.config.first().countryIso
+                when (val outcome = backups.takeSnapshot(country)) {
+                    is BackupManager.SnapshotOutcome.Written -> {
+                        eventChannel.trySend(UiEvent.SnapshotSaved(outcome.count))
+                    }
+
+                    BackupManager.SnapshotOutcome.PermissionDenied -> onPermissionLost()
+                    is BackupManager.SnapshotOutcome.Failed -> {
+                        Log.w(TAG, "Manual snapshot failed (${outcome.failure})")
+                        when (outcome.failure) {
+                            BackupFailure.READ_CONTACTS_FAILED ->
+                                eventChannel.trySend(UiEvent.SnapshotFailed(SnapshotFailureReason.READ_FAILED))
+
+                            BackupFailure.TOO_LARGE ->
+                                eventChannel.trySend(UiEvent.SnapshotFailed(SnapshotFailureReason.TOO_LARGE))
+
+                            else -> {
+                                refreshBackupAccess()
+                                eventChannel.trySend(UiEvent.SnapshotFailed(SnapshotFailureReason.WRITE_FAILED))
+                            }
+                        }
+                    }
+                }
+            } finally {
+                if (snapshotJob === currentCoroutineContext().job) {
+                    status.update { it.copy(backup = it.backup.copy(isSavingSnapshot = false)) }
+                }
+            }
+        }
+        snapshotJob = job
+        job.start()
     }
 
     private fun continueWithoutBackup() {
@@ -812,11 +892,21 @@ class MainViewModel(
     }
 
     private fun onPermissionRechecked(granted: Boolean) {
+        isResumed = true
         // The folder's access may have been removed in the meantime.
         refreshBackupAccess()
         val current = status.value.permission
         when {
-            granted -> onGranted()
+            granted -> {
+                if (current == PermissionStatus.Granted) {
+                    if (contactsDirty && !isBusy()) {
+                        contactsDirty = false
+                        load()
+                    }
+                } else {
+                    onGranted()
+                }
+            }
             current == PermissionStatus.Granted -> onPermissionLost()
             // A recheck cannot tell "denied" from "permanently denied"; keep the stronger state.
             current == PermissionStatus.PermanentlyDenied -> Unit
@@ -827,7 +917,28 @@ class MainViewModel(
     private fun onGranted() {
         if (status.value.permission == PermissionStatus.Granted) return
         setPermission(PermissionStatus.Granted)
+        startObservingContacts()
+        contactsDirty = false
         load()
+    }
+
+    @OptIn(FlowPreview::class)
+    private fun startObservingContacts() {
+        if (observeJob?.isActive == true) return
+        observeJob = viewModelScope.launch {
+            contacts.observeChanges()
+                .debounce(CONTACTS_CHANGE_DEBOUNCE_MS)
+                .collect {
+                    // Ignore changes triggered by TidyDial's own writes.
+                    if (status.value.progress != null || isBusy()) return@collect
+                    if (isResumed) {
+                        contactsDirty = false
+                        load()
+                    } else {
+                        contactsDirty = true
+                    }
+                }
+        }
     }
 
     private fun onPermissionLost() {
@@ -835,11 +946,16 @@ class MainViewModel(
         loadJob?.cancel()
         callJob?.cancel()
         restoreJob?.cancel()
+        snapshotJob?.cancel()
+        observeJob?.cancel()
+        observeJob = null
+        contactsDirty = false
         pendingRestore = null
         chatNotice = null
         chatNoticeOnReturn = null
         loaded.value = null
         selection.value = emptySet()
+        countryOverrides.value = emptyMap()
         status.update {
             it.copy(
                 permission = PermissionStatus.Denied,
@@ -863,6 +979,7 @@ class MainViewModel(
     companion object {
         private const val TAG = "MainViewModel"
         private const val SEARCH_DEBOUNCE_MS = 150L
+        private const val CONTACTS_CHANGE_DEBOUNCE_MS = 400L
         private const val STOP_TIMEOUT_MS = 5_000L
         private val NON_DIGITS = Regex("\\D")
         private const val DIAL_PUNCTUATION = "+-()./ "

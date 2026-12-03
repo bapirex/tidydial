@@ -37,12 +37,17 @@ on the device with Google's [libphonenumber](https://github.com/google/libphonen
   | RFC 3966      | `tel:+1-212-555-0199`   | Dialing-link (`tel:` URI) format.              |
 
   The options sheet shows a live example for the selected country and format.
-- **Region detection.** Numbers without a country code are read as local to your country. TidyDial
-  detects it from the SIM, then the mobile network, then the system locale. You can change it
-  any time in a searchable country picker.
+- **Region detection and per-number overrides.** Numbers without a country code are read as local
+  to your country. TidyDial detects it from the SIM, then the mobile network, then the system
+  locale, and you can change it any time in a searchable country picker. When formatting adds a
+  country code to a local number, TidyDial flags which country it assumed and lets you pick a
+  different country for that individual number—or try another country on an invalid number—without
+  changing the global setting.
 - **Review before anything is written.** Numbers are grouped by contact, and each row shows
   `before → after`. Filter the list by *All*, *Changes*, *Selected* or *Invalid*, or search by
-  name or number.
+  name or number. If formatting a number would make it identical to another number on the same
+  contact, TidyDial warns you on that row. Each contact card also links straight to the system
+  Contacts app, and external edits refresh automatically when you return.
 - **Selective update.** Tick single numbers, tap an avatar to select a whole contact, or use
   *Select all shown*. Contacts change only after you tap **Update** and confirm. Only the number
   field is rewritten. Names, photos and other details stay as they are.
@@ -54,11 +59,16 @@ on the device with Google's [libphonenumber](https://github.com/google/libphonen
   folder you pick (Documents, a folder inside Downloads, or a cloud storage app's folder if it
   offers one) through Android's file picker, which needs no permission. Before each update it
   saves a readable JSON file with the old and new numbers, and the first backup after you choose a
-  folder comes with a snapshot of every number as it was when the snapshot was taken. An update does not start
-  if its backup cannot be written, unless you choose to run it without one. *Restore from a
-  backup…* in Format options works even after reinstalling, with the same safety rules: only
-  numbers that still look as the update left them are restored (for a snapshot, only the
-  formatting is reverted), and the restore itself can be undone (and, with backups on, is backed up first).
+  folder comes with a snapshot of every number as it was when the snapshot was taken. You can also
+  take an on-demand snapshot any time with *Back up now* in Format options. An update does not
+  start if its backup cannot be written, unless you choose to run it without one. *Restore from a
+  backup…* in Format options opens in your backup folder when available and works even after
+  reinstalling, with the same safety rules: only numbers that still look as the update left them
+  are restored (for a snapshot, only the formatting is reverted), and the restore itself can be
+  undone (and, with backups on, is backed up first).
+- **Spacing control.** By default, numbers that already have spaces in different places (such as
+  `+64 27 412 3456`) are left alone; turn on *Reformat spacing differences* in Format options to
+  unify them too.
 - **Account skipping.** Numbers are labeled by the account that stores them (Google, device, SIM
   card and so on). Accounts that messaging apps sync (WhatsApp, Telegram, Signal, Viber, Threema,
   Skype, Facebook) are skipped by default, because those apps overwrite edits with their own
@@ -114,7 +124,7 @@ The screenshots are rendered from fake sample contacts by the Roborazzi screensh
 
 ## Building from source
 
-Requirements: **JDK 21** and the Android SDK (compile SDK 37). Gradle is fetched by the
+Requirements: **JDK 21** and the Android SDK (compile SDK 37.1). Gradle is fetched by the
 wrapper.
 
 ```bash

@@ -44,6 +44,15 @@ class BackupManager(
         data object PermissionDenied : WriteOutcome
     }
 
+    sealed interface SnapshotOutcome {
+        /** Snapshot saved as [displayName], containing [count] phone rows. */
+        data class Written(val displayName: String, val count: Int) : SnapshotOutcome
+
+        data class Failed(val failure: BackupFailure) : SnapshotOutcome
+
+        data object PermissionDenied : SnapshotOutcome
+    }
+
     sealed interface RestoreOutcome {
         data class Ready(val backup: BackupFile, val plan: RestorePlan) : RestoreOutcome
 
@@ -79,6 +88,49 @@ class BackupManager(
                     ChangeEntry(identity, before = entry.originalNumber, after = entry.formattedNumber)
                 }
         }
+
+    /**
+     * Writes an on-demand snapshot of every phone row to the configured backup folder, regardless
+     * of whether automatic backups before updates are toggled on.
+     */
+    suspend fun takeSnapshot(countryIso: String): SnapshotOutcome {
+        val prefs = settings.backup.first()
+        val folder = prefs.folderUri ?: return SnapshotOutcome.Failed(BackupFailure.NO_FOLDER)
+        if (!store.hasAccess(folder)) return SnapshotOutcome.Failed(BackupFailure.NO_ACCESS)
+        val rows = when (val result = contacts.readPhoneRows()) {
+            is PhoneRowsResult.Success -> result.rows
+            PhoneRowsResult.PermissionDenied -> return SnapshotOutcome.PermissionDenied
+            is PhoneRowsResult.Error -> return SnapshotOutcome.Failed(BackupFailure.READ_CONTACTS_FAILED)
+        }
+        val now = OffsetDateTime.now(clock()).truncatedTo(ChronoUnit.SECONDS)
+        val snapshot = BackupFile.Snapshot(
+            createdAt = now,
+            appVersion = appVersion,
+            countryIso = countryIso,
+            entries = rows.map { SnapshotEntry(it.identity(), it.number) },
+        )
+        return when (val result = write(folder, BackupNames.snapshot(now.toLocalDateTime()), snapshot)) {
+            is BackupWriteResult.Failed -> {
+                if (result.failure == BackupFailure.FOLDER_MISSING) {
+                    try {
+                        settings.forgetSnapshot()
+                    } catch (e: IOException) {
+                        Log.w(TAG, "Could not forget the snapshot", e)
+                    }
+                }
+                SnapshotOutcome.Failed(result.failure)
+            }
+
+            is BackupWriteResult.Written -> {
+                try {
+                    settings.markSnapshotWritten(folder)
+                } catch (e: IOException) {
+                    Log.w(TAG, "Could not remember the snapshot", e)
+                }
+                SnapshotOutcome.Written(result.displayName, rows.size)
+            }
+        }
+    }
 
     /**
      * Call before a restore writes [changes] (`current -> restored`): a changes file, so the

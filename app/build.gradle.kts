@@ -81,6 +81,10 @@ android {
         buildConfig = true
     }
 
+    androidResources {
+        generateLocaleConfig = true
+    }
+
     // Keep the Google-encrypted dependency metadata blob out of the APK/AAB (F-Droid).
     dependenciesInfo {
         includeInApk = false

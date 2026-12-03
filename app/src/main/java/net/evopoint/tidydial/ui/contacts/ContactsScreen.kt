@@ -1,12 +1,18 @@
 package net.evopoint.tidydial.ui.contacts
 
 import android.Manifest
+import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.net.toUri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -67,7 +73,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.emptyFlow
 import net.evopoint.tidydial.data.toIntent
+import net.evopoint.tidydial.data.viewContactIntent
+import net.evopoint.tidydial.model.ContactGroup
 import net.evopoint.tidydial.model.NumberFormatStyle
+import net.evopoint.tidydial.model.NumberItem
 import net.evopoint.tidydial.ui.BackupDialog
 import net.evopoint.tidydial.ui.CallRequest
 import net.evopoint.tidydial.ui.UiAction
@@ -78,6 +87,7 @@ import net.evopoint.tidydial.ui.backup.BackupFailedDialog
 import net.evopoint.tidydial.ui.backup.BackupPromptSheet
 import net.evopoint.tidydial.ui.backup.RestoreConfirmDialog
 import net.evopoint.tidydial.ui.backup.RestorePreparingDialog
+import net.evopoint.tidydial.ui.options.CountryPickerSheet
 import net.evopoint.tidydial.ui.options.FormatOptionsSheet
 import net.evopoint.tidydial.ui.permission.expectsRationale
 import net.evopoint.tidydial.ui.permission.isPermanentRefusal
@@ -113,15 +123,21 @@ fun ContactsScreen(
     exampleNumber: (String, NumberFormatStyle) -> String?,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showOptions by rememberSaveable { mutableStateOf(false) }
     var showAbout by rememberSaveable { mutableStateOf(false) }
     var showConfirm by rememberSaveable { mutableStateOf(false) }
+    var overrideDataIds by rememberSaveable { mutableStateOf<List<Long>?>(null) }
+    var overrideSelectedIso by rememberSaveable { mutableStateOf<String?>(null) }
     val searchState = rememberTextFieldState(state.query)
 
     SearchQueryEffect(searchState, state.query, onAction)
     EventEffect(events, snackbarHostState, onAction)
-    val pickers = rememberBackupPickers(onAction)
+    val pickers = rememberBackupPickers(
+        onAction = onAction,
+        onSnapshotFolderPicked = { showOptions = false },
+    )
 
     val topBarScroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val toolbarScroll = FloatingToolbarDefaults.exitAlwaysScrollBehavior(
@@ -173,6 +189,17 @@ fun ContactsScreen(
                 bottomClearance = if (showToolbar) ToolbarClearance else ListEndPadding,
                 onClearSearch = { searchState.clearText() },
                 onShowOptions = { showOptions = true },
+                onOpenContact = { group ->
+                    try {
+                        context.startActivity(viewContactIntent(group.contactId, group.lookupKey))
+                    } catch (e: ActivityNotFoundException) {
+                        onAction(UiAction.OpenContactFailed)
+                    }
+                },
+                onPickCountry = { item ->
+                    overrideDataIds = item.dataIds
+                    overrideSelectedIso = item.entry.countryOverrideIso ?: state.config.countryIso
+                },
             )
             ToolbarOverlay(
                 visible = showToolbar,
@@ -204,16 +231,25 @@ fun ContactsScreen(
             backup = state.backup,
             onBackupEnabledChange = { enabled ->
                 if (enabled && state.backup.folderName == null) {
-                    pickers.chooseFolder()
+                    pickers.chooseFolder(takeSnapshot = false)
                 } else {
                     onAction(UiAction.SetBackupEnabled(enabled))
                 }
             },
-            onChooseBackupFolder = pickers.chooseFolder,
+            onChooseBackupFolder = { pickers.chooseFolder(takeSnapshot = false) },
+            onTakeSnapshot = {
+                if (state.backup.folderUri != null) {
+                    showOptions = false
+                    onAction(UiAction.DismissBackupError)
+                    onAction(UiAction.TakeSnapshot)
+                } else {
+                    pickers.chooseFolder(takeSnapshot = true)
+                }
+            },
             onRestoreBackup = {
                 showOptions = false
                 onAction(UiAction.DismissBackupError)
-                pickers.pickBackup()
+                pickers.pickBackup(state.backup.folderUri)
             },
             onApply = { onAction(UiAction.UpdateConfig(it)) },
             onDismiss = {
@@ -225,10 +261,27 @@ fun ContactsScreen(
     if (showAbout) {
         AboutSheet(onDismiss = { showAbout = false })
     }
+    val pendingOverrideIds = overrideDataIds
+    if (pendingOverrideIds != null) {
+        CountryPickerSheet(
+            countries = state.countries,
+            selectedIso = overrideSelectedIso ?: state.config.countryIso,
+            detectedIso = state.config.countryIso,
+            onSelect = { country ->
+                overrideDataIds = null
+                overrideSelectedIso = null
+                onAction(UiAction.SetCountryOverride(pendingOverrideIds, country.isoCode))
+            },
+            onDismiss = {
+                overrideDataIds = null
+                overrideSelectedIso = null
+            },
+        )
+    }
     when (val dialog = state.backupDialog) {
         BackupDialog.FirstUpdate -> BackupPromptSheet(
             error = state.backup.error,
-            onChooseFolder = pickers.chooseFolder,
+            onChooseFolder = { pickers.chooseFolder(takeSnapshot = false) },
             onContinueWithout = { onAction(UiAction.ContinueWithoutBackup) },
             onDismiss = { onAction(UiAction.DismissBackupDialog) },
         )
@@ -237,7 +290,7 @@ fun ContactsScreen(
             folderName = dialog.folderName,
             tooLarge = dialog.tooLarge,
             error = state.backup.error,
-            onChooseFolder = pickers.chooseFolder,
+            onChooseFolder = { pickers.chooseFolder(takeSnapshot = false) },
             onUpdateWithoutBackup = { onAction(UiAction.UpdateWithoutBackup) },
             onDismiss = { onAction(UiAction.DismissBackupDialog) },
         )
@@ -277,35 +330,81 @@ private fun rememberDelayedFlag(flag: Boolean, after: Duration): Boolean {
 }
 
 /** Opens the system pickers for the backup folder and for a backup file to restore. */
-private class BackupPickers(val chooseFolder: () -> Unit, val pickBackup: () -> Unit)
+private class BackupPickers(
+    private val launchFolder: (Boolean) -> Unit,
+    private val launchBackup: (String?) -> Unit,
+) {
+    fun chooseFolder(takeSnapshot: Boolean = false) = launchFolder(takeSnapshot)
+    fun pickBackup(initialFolderUri: String?) = launchBackup(initialFolderUri)
+}
+
+private class BackupDocumentRequest(val mimeTypes: Array<String>, val initialFolderUri: String?)
+
+/**
+ * Like [ActivityResultContracts.OpenDocument], but hints the system picker to open directly inside
+ * the user's configured backup folder when available.
+ */
+private class OpenBackupDocument : ActivityResultContract<BackupDocumentRequest, Uri?>() {
+    override fun createIntent(context: Context, input: BackupDocumentRequest): Intent =
+        Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, input.mimeTypes)
+            input.initialFolderUri?.let { treeUri ->
+                runCatching {
+                    val tree = treeUri.toUri()
+                    val docUri = DocumentsContract.buildDocumentUriUsingTree(
+                        tree,
+                        DocumentsContract.getTreeDocumentId(tree),
+                    )
+                    putExtra(DocumentsContract.EXTRA_INITIAL_URI, docUri)
+                }
+            }
+        }
+
+    override fun parseResult(resultCode: Int, intent: Intent?): Uri? =
+        intent?.takeIf { resultCode == Activity.RESULT_OK }?.data
+}
 
 /**
  * The folder and file pickers. Always composed at the same place, so a result still arrives
  * after the activity was recreated while a picker was open.
  */
 @Composable
-private fun rememberBackupPickers(onAction: (UiAction) -> Unit): BackupPickers {
+private fun rememberBackupPickers(
+    onAction: (UiAction) -> Unit,
+    onSnapshotFolderPicked: () -> Unit,
+): BackupPickers {
     val currentOnAction by rememberUpdatedState(onAction)
+    val currentOnSnapshotPicked by rememberUpdatedState(onSnapshotFolderPicked)
+    var snapshotAfterFolder by rememberSaveable { mutableStateOf(false) }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        currentOnAction(UiAction.BackupFolderChosen(uri?.toString()))
+        val takeSnapshot = snapshotAfterFolder
+        snapshotAfterFolder = false
+        if (uri != null && takeSnapshot) currentOnSnapshotPicked()
+        currentOnAction(UiAction.BackupFolderChosen(uri?.toString(), takeSnapshot = takeSnapshot))
     }
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val filePicker = rememberLauncherForActivityResult(OpenBackupDocument()) { uri ->
         uri?.let { currentOnAction(UiAction.RestoreFileChosen(it.toString())) }
     }
     return remember(folderPicker, filePicker) {
         BackupPickers(
-            chooseFolder = {
+            launchFolder = { takeSnapshot ->
+                snapshotAfterFolder = takeSnapshot
                 try {
                     folderPicker.launch(null)
                 } catch (e: ActivityNotFoundException) {
+                    snapshotAfterFolder = false
                     // Shown in the sheet or dialog that asked for the folder.
                     currentOnAction(UiAction.FolderPickerUnavailable)
                 }
             },
-            pickBackup = {
+            launchBackup = { initialFolderUri ->
                 try {
                     // Providers often label JSON as text or binary, so any file can be picked.
-                    filePicker.launch(arrayOf("application/json", "*/*"))
+                    filePicker.launch(
+                        BackupDocumentRequest(arrayOf("application/json", "*/*"), initialFolderUri),
+                    )
                 } catch (e: ActivityNotFoundException) {
                     currentOnAction(UiAction.FilePickerUnavailable)
                 }
@@ -433,6 +532,8 @@ private fun ContactsBody(
     bottomClearance: Dp,
     onClearSearch: () -> Unit,
     onShowOptions: () -> Unit,
+    onOpenContact: (ContactGroup) -> Unit,
+    onPickCountry: (NumberItem) -> Unit,
 ) {
     val bodyModifier = Modifier
         .fillMaxSize()
@@ -475,6 +576,8 @@ private fun ContactsBody(
                 onAction = onAction,
                 contentPadding = innerPadding,
                 bottomClearance = bottomClearance,
+                onOpenContact = onOpenContact,
+                onPickCountry = onPickCountry,
             )
         }
     }

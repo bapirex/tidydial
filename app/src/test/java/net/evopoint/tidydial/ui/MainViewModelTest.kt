@@ -8,6 +8,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.first
@@ -23,6 +24,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import net.evopoint.tidydial.data.BackupCodec
+import net.evopoint.tidydial.data.markDuplicates
 import net.evopoint.tidydial.data.BackupFailure
 import net.evopoint.tidydial.data.BackupFile
 import net.evopoint.tidydial.data.BackupKind
@@ -743,7 +745,7 @@ class MainViewModelTest {
         advanceUntilIdle()
 
         assertNull(viewModel.ui.backupDialog)
-        assertEquals(BackupUi(enabled = true, folderName = FOLDER_NAME), viewModel.ui.backup)
+        assertEquals(BackupUi(enabled = true, folderName = FOLDER_NAME, folderUri = FOLDER), viewModel.ui.backup)
         val snapshotName = "TidyDial snapshot 2026-10-31 090412.json"
         val changesName = "TidyDial backup 2026-10-31 090412.json"
         // Both files are in the folder before any contact is written.
@@ -853,7 +855,7 @@ class MainViewModelTest {
 
         viewModel.onAction(UiAction.BackupFolderChosen(FOLDER))
         advanceUntilIdle()
-        assertEquals(BackupUi(enabled = true, folderName = FOLDER_NAME), viewModel.ui.backup)
+        assertEquals(BackupUi(enabled = true, folderName = FOLDER_NAME, folderUri = FOLDER), viewModel.ui.backup)
         // No update was waiting, so none starts.
         assertEquals(0, contacts.applyCalls)
     }
@@ -1815,6 +1817,109 @@ class MainViewModelTest {
 
     // endregion
 
+    // region Country overrides, external change observation, manual snapshots and duplicate detection
+
+    @Test
+    fun countryOverrideReformatsInvalidForeignNumberAndClearsAfterApply() = runTest(dispatcher) {
+        val viewModel = grantedViewModel()
+        // 701 is UK local "02079460123", invalid under default US config.
+        assertFalse(701L in viewModel.ui.selection)
+
+        viewModel.onAction(UiAction.SetCountryOverride(listOf(701L), "GB"))
+        advanceUntilIdle()
+
+        assertEquals(mapOf(701L to "GB"), contacts.lastOverrides)
+        assertTrue(701L in viewModel.ui.selection)
+        val gale = viewModel.ui.groups.first { it.contactId == 7L }.entries.single()
+        assertEquals("+44 20 7946 0123", gale.formattedNumber)
+        assertEquals("GB", gale.countryOverrideIso)
+
+        // Setting back to the global country clears the override.
+        viewModel.onAction(UiAction.SetCountryOverride(listOf(701L), "US"))
+        advanceUntilIdle()
+        assertEquals(emptyMap<Long, String>(), contacts.lastOverrides)
+        assertFalse(701L in viewModel.ui.selection)
+
+        // Re-apply override, then apply the update: override is pruned once written.
+        viewModel.onAction(UiAction.SetCountryOverride(listOf(701L), "GB"))
+        advanceUntilIdle()
+        viewModel.onAction(UiAction.ApplySelected)
+        advanceUntilIdle()
+        assertFalse(701L in contacts.lastOverrides)
+        assertEquals("+44 20 7946 0123", contacts.numbers[701L])
+    }
+
+    @Test
+    fun externalContactChangesReloadImmediatelyWhenResumedAndOnResumeWhenPaused() = runTest(dispatcher) {
+        val viewModel = grantedViewModel()
+        val initialLoads = contacts.loadCalls
+
+        // While resumed, an external change triggers a debounced reload.
+        contacts.changeEvents.tryEmit(Unit)
+        advanceTimeBy(500)
+        advanceUntilIdle()
+        assertEquals(initialLoads + 1, contacts.loadCalls)
+
+        // While paused, changes wait until the app resumes.
+        viewModel.onAction(UiAction.AppPaused)
+        contacts.changeEvents.tryEmit(Unit)
+        advanceTimeBy(500)
+        advanceUntilIdle()
+        assertEquals(initialLoads + 1, contacts.loadCalls)
+
+        viewModel.onAction(UiAction.PermissionRechecked(granted = true))
+        advanceUntilIdle()
+        assertEquals(initialLoads + 2, contacts.loadCalls)
+    }
+
+    @Test
+    fun manualSnapshotWritesToFolderAndReportsResult() = runTest(dispatcher) {
+        val viewModel = grantedViewModel()
+        val events = collectEvents(viewModel)
+        backupStore.access += FOLDER
+
+        // Pick folder with takeSnapshot = true: adopts folder and takes snapshot immediately.
+        viewModel.onAction(UiAction.BackupFolderChosen(FOLDER, takeSnapshot = true))
+        advanceUntilIdle()
+
+        assertEquals(listOf(UiEvent.SnapshotSaved(count = 10)), events)
+        assertEquals(1, backupStore.files(FOLDER).size)
+        assertEquals(FOLDER, viewModel.ui.backup.folderUri)
+        assertFalse(viewModel.ui.backup.isSavingSnapshot)
+    }
+
+    @Test
+    fun manualSnapshotReportsReadFailure() = runTest(dispatcher) {
+        val viewModel = grantedViewModel()
+        val events = collectEvents(viewModel)
+        backupStore.access += FOLDER
+        viewModel.onAction(UiAction.BackupFolderChosen(FOLDER))
+        advanceUntilIdle()
+
+        contacts.failRows = true
+        viewModel.onAction(UiAction.TakeSnapshot)
+        advanceUntilIdle()
+
+        assertEquals(listOf(UiEvent.SnapshotFailed(SnapshotFailureReason.READ_FAILED)), events)
+    }
+
+    @Test
+    fun markDuplicatesFlagsOnlyCollidingModifiedRowsInSameRawContact() {
+        val sameAccountA = sampleEntry(1, 1, "Avery", "(212) 555-0101", "+1 212-555-0101")
+        val sameAccountB = sampleEntry(2, 1, "Avery", "+1 212-555-0101", "+1 212-555-0101")
+            .copy(isModified = false)
+        // Different raw contact (different account) with the same number: not a duplicate.
+        val otherAccount = sampleEntry(3, 1, "Avery", "2125550101", "+1 212-555-0101")
+            .copy(rawContactId = 99L, accountType = SampleData.MEET)
+
+        val marked = markDuplicates(listOf(sameAccountA, sameAccountB, otherAccount))
+        assertTrue(marked[0].willDuplicate)
+        assertFalse(marked[1].willDuplicate)
+        assertFalse(marked[2].willDuplicate)
+    }
+
+    // endregion
+
     private class InMemoryPreferences : DataStore<Preferences> {
         private val state = MutableStateFlow(emptyPreferences())
         override val data: Flow<Preferences> = state
@@ -1850,6 +1955,8 @@ class MainViewModelTest {
         var cancelledLoads = 0
         var applyCalls = 0
         var lastConfig: FormatConfig? = null
+        var lastOverrides: Map<Long, String> = emptyMap()
+        val changeEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
         val progressKinds = mutableListOf<ProgressKind>()
 
         /** Apps offered besides the phone app; [callGate] holds the lookup until completed. */
@@ -1858,9 +1965,14 @@ class MainViewModelTest {
         var callGate: CompletableDeferred<Unit>? = null
         val callLookups = mutableListOf<Pair<PhoneEntry, String>>()
 
-        override suspend fun load(config: FormatConfig): LoadResult {
+        override fun observeChanges(): Flow<Unit> = changeEvents
+
+        override suspend fun load(config: FormatConfig): LoadResult = load(config, emptyMap())
+
+        override suspend fun load(config: FormatConfig, countryOverrides: Map<Long, String>): LoadResult {
             loadCalls++
             lastConfig = config
+            lastOverrides = countryOverrides
             try {
                 loadGate?.await()
             } catch (e: CancellationException) {
@@ -1873,11 +1985,24 @@ class MainViewModelTest {
                 .filter { it.dataId !in removedIds }
                 .map { sample ->
                     val current = numbers.getValue(sample.dataId)
-                    sample.copy(
-                        originalNumber = current,
-                        formattedNumber = if (sample.isValid) sample.formattedNumber else current,
-                        isModified = sample.isValid && current != sample.formattedNumber,
-                    )
+                    val override = countryOverrides[sample.dataId]
+                    if (override != null) {
+                        val formatted = PhoneNumberFormatter().format(current, config.copy(countryIso = override))
+                        sample.copy(
+                            originalNumber = current,
+                            formattedNumber = formatted.formattedNumber,
+                            isValid = formatted.isValid,
+                            isModified = formatted.isModified,
+                            assumedCountryIso = formatted.assumedCountryIso,
+                            countryOverrideIso = override,
+                        )
+                    } else {
+                        sample.copy(
+                            originalNumber = current,
+                            formattedNumber = if (sample.isValid) sample.formattedNumber else current,
+                            isModified = sample.isValid && current != sample.formattedNumber,
+                        )
+                    }
                 }
             return LoadResult.Success(entries + extraEntries, SampleData.accounts)
         }

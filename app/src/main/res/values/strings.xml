@@ -97,13 +97,27 @@
     <!-- Avatar action for TalkBack; %1$s is the contact name. -->
     <string name="list_avatar_select">Select all numbers of %1$s</string>
     <string name="list_avatar_deselect">Clear numbers of %1$s</string>
+    <!-- Opens the contact in the system Contacts app; %1$s is the contact name. -->
+    <string name="list_contact_open">Open %1$s in Contacts</string>
 
     <!-- Number row -->
     <string name="list_number_invalid">Invalid number</string>
+    <!-- Shown when a local number without a country code gets one from the selected country; %1$s is the ISO code, e.g. "US". -->
+    <string name="list_number_assumed_country">Assumes %1$s</string>
+    <!-- Shown when the user picked a different country for this number; %1$s is the ISO code, e.g. "GB". -->
+    <string name="list_number_override_country">Using %1$s</string>
+    <!-- Chip on an invalid number row to try parsing it under another country. -->
+    <string name="list_number_try_country">Try another country</string>
+    <!-- Shown when formatting this number would make it identical to another number on the same contact. -->
+    <string name="list_number_will_duplicate">Matches another number on this contact</string>
     <!-- TalkBack: "Mobile, Google, 2125550199 will become +1 212-555-0199". -->
     <string name="list_number_will_become">%1$s, %2$s, %3$s will become %4$s</string>
     <string name="list_number_invalid_description">%1$s, %2$s, %3$s, invalid number</string>
     <string name="list_number_formatted_description">%1$s, %2$s, %3$s, already formatted</string>
+    <!-- Appended to a row's TalkBack description; %1$s is the base sentence, %2$s is an extra note such as "Assumes US". -->
+    <string name="list_number_description_extra">%1$s, %2$s</string>
+    <!-- Country override button of a number row, for TalkBack; %1$s is the number. -->
+    <string name="list_number_change_country">Change country for %1$s</string>
     <!-- Call button of a number row, for TalkBack; %1$s is the number, e.g. "Call +1 212-555-0123". -->
     <string name="list_number_call">Call %1$s</string>
 
@@ -206,6 +220,16 @@
     <string name="list_snackbar_call_opened_chat">Opened the chat in %1$s instead. To call from TidyDial, allow phone calls in settings.</string>
     <!-- Snackbar action that opens TidyDial's page in system settings. -->
     <string name="list_snackbar_settings">Settings</string>
+    <!-- No contacts app could be opened for the chosen contact. -->
+    <string name="list_snackbar_open_contact_failed">No contacts app found</string>
+    <!-- Manual snapshot backup completed. -->
+    <plurals name="list_snackbar_snapshot_saved">
+        <item quantity="one">Backed up %d number</item>
+        <item quantity="other">Backed up %d numbers</item>
+    </plurals>
+    <string name="list_snackbar_snapshot_failed">Couldn’t save the backup. Check your backup folder in Format options.</string>
+    <string name="list_snackbar_snapshot_read_failed">Couldn’t read your contacts to back them up</string>
+    <string name="list_snackbar_snapshot_too_large">Your contacts hold too many numbers for a backup TidyDial could restore</string>
 
     <!-- ===== Calling ===== -->
     <!-- Title of the sheet that asks how to call; %1$s is the contact name. -->
@@ -310,6 +334,10 @@
     <string name="options_short_numbers_title">Keep short &amp; emergency numbers</string>
     <string name="options_short_numbers_summary">Service codes and emergency numbers such as 112 or 911 are never changed.</string>
 
+    <string name="options_section_spacing">Spacing</string>
+    <string name="options_spacing_title">Reformat spacing differences</string>
+    <string name="options_spacing_summary">Rewrite numbers that already have spaces in different places, such as +64 27 412 3456.</string>
+
     <string name="options_section_accounts">Skip numbers from</string>
     <string name="options_accounts_summary">Messaging apps are skipped by default because they overwrite edits with their own copy of each number.</string>
     <string name="options_accounts_empty">No contact accounts found on this device yet.</string>
@@ -326,6 +354,9 @@
     <string name="options_backups_change_folder_action">Change backup folder</string>
     <!-- TidyDial lost access to the backup folder (for example, it was removed in the system settings). -->
     <string name="options_backups_folder_unavailable">Can’t write here anymore. Choose the folder again.</string>
+    <string name="options_backups_now">Back up now</string>
+    <string name="options_backups_now_summary">Save a snapshot of all your numbers</string>
+    <string name="options_backups_now_saving">Saving backup…</string>
     <string name="options_backups_restore">Restore from a backup…</string>
     <string name="options_backups_restore_summary">Bring back numbers from a backup file</string>
 

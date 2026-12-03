@@ -23,6 +23,7 @@ data class FormatConfig(
     val formatStyle: NumberFormatStyle = NumberFormatStyle.INTERNATIONAL,
     val extensionDelimiter: ExtensionDelimiter = ExtensionDelimiter.SEMICOLON,
     val preserveShortNumbers: Boolean = true,
+    val unifySpacing: Boolean = false,
     val excludedAccountTypes: Set<String> = DEFAULT_EXCLUDED_ACCOUNT_TYPES,
 ) {
     companion object {

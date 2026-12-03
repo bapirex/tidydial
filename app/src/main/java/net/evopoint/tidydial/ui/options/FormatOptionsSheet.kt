@@ -99,6 +99,7 @@ fun FormatOptionsSheet(
     onRestoreBackup: () -> Unit,
     onApply: (FormatConfig) -> Unit,
     onDismiss: () -> Unit,
+    onTakeSnapshot: () -> Unit = {},
     unusedAppRestrictions: UnusedAppRestrictionsSource = rememberSystemUnusedAppRestrictions(),
 ) {
     val sheetState = rememberExpandedSheetState()
@@ -123,6 +124,7 @@ fun FormatOptionsSheet(
             backup = backup,
             onBackupEnabledChange = onBackupEnabledChange,
             onChooseBackupFolder = onChooseBackupFolder,
+            onTakeSnapshot = onTakeSnapshot,
             onRestoreBackup = onRestoreBackup,
             permissions = permissions.ui,
             onPermissionAction = permissions.onAction,
@@ -171,6 +173,7 @@ internal fun FormatOptionsContent(
     onApply: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
+    onTakeSnapshot: () -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
     Column(modifier = modifier.fillMaxWidth()) {
@@ -204,6 +207,10 @@ internal fun FormatOptionsContent(
                 checked = draft.preserveShortNumbers,
                 onCheckedChange = { onDraftChange(draft.copy(preserveShortNumbers = it)) },
             )
+            SpacingSection(
+                checked = draft.unifySpacing,
+                onCheckedChange = { onDraftChange(draft.copy(unifySpacing = it)) },
+            )
             AccountsSection(
                 accounts = accounts,
                 excluded = draft.excludedAccountTypes,
@@ -218,6 +225,7 @@ internal fun FormatOptionsContent(
                 backup = backup,
                 onEnabledChange = onBackupEnabledChange,
                 onChooseFolder = onChooseBackupFolder,
+                onTakeSnapshot = onTakeSnapshot,
                 onRestore = onRestoreBackup,
             )
             PermissionsSection(permissions = permissions, onAction = onPermissionAction)
@@ -427,6 +435,24 @@ private fun ShortNumbersSection(checked: Boolean, onCheckedChange: (Boolean) -> 
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
+private fun SpacingSection(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    SheetSection(title = stringResource(R.string.options_section_spacing)) {
+        SegmentedListItem(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
+            colors = sheetListItemColors(),
+            modifier = Modifier.semantics { role = Role.Switch },
+            supportingContent = { Text(stringResource(R.string.options_spacing_summary)) },
+            trailingContent = { Switch(checked = checked, onCheckedChange = null) },
+        ) {
+            Text(stringResource(R.string.options_spacing_title))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
 private fun AccountsSection(
     accounts: List<AccountInfo>,
     excluded: Set<String>,
@@ -482,10 +508,11 @@ private fun BackupsSection(
     backup: BackupUi,
     onEnabledChange: (Boolean) -> Unit,
     onChooseFolder: () -> Unit,
+    onTakeSnapshot: () -> Unit,
     onRestore: () -> Unit,
 ) {
     val folderName = backup.folderName
-    val count = if (folderName != null) 3 else 2
+    val count = if (folderName != null) 4 else 3
     val changeFolderLabel = stringResource(R.string.options_backups_change_folder_action)
     SheetSection(
         title = stringResource(R.string.options_section_backups),
@@ -533,6 +560,28 @@ private fun BackupsSection(
             ) {
                 Text(folderName)
             }
+        }
+        SegmentedListItem(
+            onClick = onTakeSnapshot,
+            enabled = !backup.isSavingSnapshot,
+            shapes = ListItemDefaults.segmentedShapes(index = count - 2, count = count),
+            colors = sheetListItemColors(),
+            leadingContent = {
+                Icon(painterResource(R.drawable.ic_contacts), contentDescription = null)
+            },
+            supportingContent = {
+                Text(
+                    stringResource(
+                        if (backup.isSavingSnapshot) {
+                            R.string.options_backups_now_saving
+                        } else {
+                            R.string.options_backups_now_summary
+                        },
+                    ),
+                )
+            },
+        ) {
+            Text(stringResource(R.string.options_backups_now))
         }
         SegmentedListItem(
             onClick = onRestore,
@@ -588,6 +637,7 @@ internal val FormatConfigSaver = listSaver<FormatConfig, Any>(
             it.formatStyle.name,
             it.extensionDelimiter.name,
             it.preserveShortNumbers,
+            it.unifySpacing,
             ArrayList(it.excludedAccountTypes),
         )
     },
@@ -598,7 +648,8 @@ internal val FormatConfigSaver = listSaver<FormatConfig, Any>(
             formatStyle = NumberFormatStyle.valueOf(it[1] as String),
             extensionDelimiter = ExtensionDelimiter.valueOf(it[2] as String),
             preserveShortNumbers = it[3] as Boolean,
-            excludedAccountTypes = (it[4] as List<String>).toSet(),
+            unifySpacing = it[4] as Boolean,
+            excludedAccountTypes = (it[5] as List<String>).toSet(),
         )
     },
 )

@@ -21,7 +21,7 @@ a security problem, please do not open a public issue: see [SECURITY.md](SECURIT
 
 ## Development
 
-Requirements: JDK 21 and the Android SDK (compile SDK 37). Gradle is fetched by the wrapper.
+Requirements: JDK 21 and the Android SDK (compile SDK 37.1). Gradle is fetched by the wrapper.
 
 ```bash
 ./gradlew assembleDebug          # build a debug APK (net.evopoint.tidydial.debug)
@@ -101,7 +101,8 @@ images in `app/build/outputs/roborazzi/` show what moved.
 Translations are very welcome.
 
 - Strings live in `app/src/main/res/values/strings.xml`. Add a translation as
-  `app/src/main/res/values-<language>/strings.xml` (for example `values-de`).
+  `app/src/main/res/values-<language>/strings.xml` (for example `values-de`). Android's per-app
+  language config is generated automatically from the translated resource folders.
 - Read the comments above each string: they explain the context for translators.
 - Skip strings marked `translatable="false"`.
 - Keep placeholders such as `%1$s` and `%2$d` as they are.

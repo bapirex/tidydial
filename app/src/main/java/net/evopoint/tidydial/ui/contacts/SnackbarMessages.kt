@@ -4,6 +4,7 @@ import android.content.res.Resources
 import androidx.compose.material3.SnackbarDuration
 import net.evopoint.tidydial.R
 import net.evopoint.tidydial.data.BackupReadError
+import net.evopoint.tidydial.ui.SnapshotFailureReason
 import net.evopoint.tidydial.ui.UiAction
 import net.evopoint.tidydial.ui.UiEvent
 
@@ -157,5 +158,32 @@ fun UiEvent.toSnackbarSpec(resources: Resources): SnackbarSpec {
             action = UiAction.OpenAppSettings,
             duration = SnackbarDuration.Long,
         )
+
+        UiEvent.OpenContactFailed -> SnackbarSpec(
+            message = resources.getString(R.string.list_snackbar_open_contact_failed),
+        )
+
+        is UiEvent.SnapshotSaved -> SnackbarSpec(
+            message = plural(R.plurals.list_snackbar_snapshot_saved, count),
+        )
+
+        is UiEvent.SnapshotFailed -> when (reason) {
+            SnapshotFailureReason.READ_FAILED -> SnackbarSpec(
+                message = resources.getString(R.string.list_snackbar_snapshot_read_failed),
+                actionLabel = resources.getString(R.string.list_snackbar_retry),
+                action = UiAction.TakeSnapshot,
+                duration = SnackbarDuration.Long,
+            )
+
+            SnapshotFailureReason.TOO_LARGE -> SnackbarSpec(
+                message = resources.getString(R.string.list_snackbar_snapshot_too_large),
+                duration = SnackbarDuration.Long,
+            )
+
+            SnapshotFailureReason.WRITE_FAILED -> SnackbarSpec(
+                message = resources.getString(R.string.list_snackbar_snapshot_failed),
+                duration = SnackbarDuration.Long,
+            )
+        }
     }
 }

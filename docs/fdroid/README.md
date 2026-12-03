@@ -13,7 +13,7 @@ this file. F-Droid reads them from `fastlane/metadata/android/` in this reposito
 
 TidyDial uses a developer-signed reproducible build:
 
-1. F-Droid checks out the `v1.0.1` tag and runs `assembleRelease` in `app/`.
+1. F-Droid checks out the `v1.2.0` tag and runs `assembleRelease` in `app/`.
    No signing variables are set, so this gives an unsigned APK.
 2. It downloads our signed APK from the GitHub Release (`Binaries:`).
 3. It checks that our APK is signed by our key (`AllowedAPKSigningKeys:`) and is
@@ -26,14 +26,14 @@ Play, and people can switch between the two stores without uninstalling.
 
 The buildserver image runs Debian 13 (trixie), where the default JDK is
 OpenJDK 21, so the recipe needs no `sudo` step. F-Droid uses its own Gradle
-wrapper, which already knows Gradle 9.8.2 and has the same checksum as
+wrapper, which knows Gradle 9.9.0 with the same checksum as
 `gradle/wrapper/gradle-wrapper.properties`.
 
 ## Before submitting
 
-1. Tag `v1.0.1` and let the release workflow publish `tidydial-1.0.1.apk` to
+1. Tag `v1.2.0` and let the release workflow publish `tidydial-1.2.0.apk` to
    the GitHub Release. The download URL must be exactly
-   `https://github.com/bapirex/tidydial/releases/download/v1.0.1/tidydial-1.0.1.apk`.
+   `https://github.com/bapirex/tidydial/releases/download/v1.2.0/tidydial-1.2.0.apk`.
 2. Check the two values in `net.evopoint.tidydial.yml` that this repository cannot
    derive, and fill them in if they are still placeholders:
    - `AuthorEmail`: the public contact address.
@@ -41,7 +41,7 @@ wrapper, which already knows Gradle 9.8.2 and has the same checksum as
      in lowercase hex with no colons:
 
      ```sh
-     apksigner verify --print-certs tidydial-1.0.1.apk \
+     apksigner verify --print-certs tidydial-1.2.0.apk \
        | sed -n 's/.*certificate SHA-256 digest: //p'
      ```
 
@@ -56,10 +56,10 @@ wrapper, which already knows Gradle 9.8.2 and has the same checksum as
    with JDK 21 and no signing variables, then compare:
 
    ```sh
-   git clone --branch v1.0.1 https://github.com/bapirex/tidydial.git /tmp/td
+   git clone --branch v1.2.0 https://github.com/bapirex/tidydial.git /tmp/td
    (cd /tmp/td && ./gradlew assembleRelease)
    pip install apksigcopier   # needs apksigner on PATH
-   apksigcopier compare tidydial-1.0.1.apk \
+   apksigcopier compare tidydial-1.2.0.apk \
      --unsigned /tmp/td/app/build/outputs/apk/release/app-release-unsigned.apk \
      && echo reproducible
    ```
@@ -150,8 +150,8 @@ Why it fits F-Droid:
   and pinned with `AllowedAPKSigningKeys`, so F-Droid can publish the same APK
   that Google Play ships, and users can switch between the two.
 
-Build notes: Gradle 9.8.2, Android Gradle Plugin 9.4.1, Kotlin 2.4,
-compileSdk/targetSdk 37, minSdk 26. Needs JDK 21 (`jvmToolchain(21)`), the
+Build notes: Gradle 9.9.0, Android Gradle Plugin 9.5.1, Kotlin 2.4,
+compileSdk 37.1, targetSdk 37, minSdk 26. Needs JDK 21 (`jvmToolchain(21)`), the
 default JDK on the Debian 13 buildserver image. `gradle: [yes]` builds the single
 `release` variant, unsigned when no signing environment variables are set.
 I am the author of the app.
@@ -159,10 +159,10 @@ I am the author of the app.
 
 ## Known risks
 
-- **Toolchain versions.** AGP 9.4, Gradle 9.8 and compile SDK 37 are recent.
+- **Toolchain versions.** AGP 9.5, Gradle 9.9 and compile SDK 37.1 are recent.
   F-Droid's buildserver downloads Gradle and SDK packages on demand, and the
-  Gradle checksum is already known. If SDK platform 37 or the build-tools that
-  AGP 9.4 needs are not available on the buildserver yet, the build fails and a
+  Gradle checksum is already known. If SDK platform 37.1 or the build-tools that
+  AGP 9.5 needs are not available on the buildserver yet, the build fails and a
   reviewer has to update the image or ask us to wait. Read the MR pipeline log.
 - **JDK 21.** The recipe relies on Debian 13's default JDK. If the buildserver
   ever runs an image without JDK 21, add this to the build entry:
@@ -179,9 +179,9 @@ I am the author of the app.
   profiles (`assets/dexopt/baseline.prof[m]`), different JDK or Android SDK
   versions, and building from a dirty tree. Release only from a clean checkout of
   the tag, and run the `apksigcopier compare` check above for each release.
-- **The `commit` field.** The draft uses the tag `v1.0.1`, which F-Droid's update
+- **The `commit` field.** The draft uses the tag `v1.2.0`, which F-Droid's update
   checker also writes for later versions. The reference docs prefer a full commit
-  hash, so a reviewer may ask for `git rev-parse v1.0.1` instead.
+  hash, so a reviewer may ask for `git rev-parse v1.2.0` instead.
 - **Project age.** F-Droid's inclusion policy expects an app to have been actively
   developed for about three months. TidyDial's history is younger than that, so
   reviewers may ask to wait or make an exception.

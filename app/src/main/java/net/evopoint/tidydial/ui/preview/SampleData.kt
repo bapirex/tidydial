@@ -130,7 +130,11 @@ object SampleData {
     )
 
     /** Backups turned on, into a folder the user picked. */
-    val backupUi = BackupUi(enabled = true, folderName = "TidyDial backups")
+    val backupUi = BackupUi(
+        enabled = true,
+        folderName = "TidyDial backups",
+        folderUri = "content://com.android.externalstorage.documents/tree/primary%3ADocuments%2FTidyDial",
+    )
 
     /** Contacts allowed, the call permission declined, and Android may remove both if unused. */
     val permissionsUi = PermissionsUi(
@@ -214,6 +218,13 @@ object SampleData {
         accountType: String,
         valid: Boolean = true,
         accountLabel: String = accounts.first { it.type == accountType }.label,
+        assumedCountryIso: String? = if (valid && original != formatted && !original.trim().startsWith("+") && formatted.startsWith("+")) {
+            "US"
+        } else {
+            null
+        },
+        countryOverrideIso: String? = null,
+        willDuplicate: Boolean = false,
     ) = PhoneEntry(
         dataId = dataId,
         rawContactId = contactId * 10,
@@ -226,5 +237,9 @@ object SampleData {
         accountLabel = accountLabel,
         isValid = valid,
         isModified = original != formatted,
+        lookupKey = "lookup-$contactId",
+        assumedCountryIso = assumedCountryIso,
+        countryOverrideIso = countryOverrideIso,
+        willDuplicate = willDuplicate,
     )
 }
