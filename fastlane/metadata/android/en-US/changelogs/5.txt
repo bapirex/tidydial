@@ -1,0 +1,6 @@
+* Open contacts directly in the Contacts app, with automatic refresh after external edits
+* Override the country for individual numbers (including unrecognized ones) and see when the default country is assumed
+* Warn before formatting when two numbers on the same contact would become duplicates
+* Optional setting to unify spacing differences
+* Manual "Back up now" snapshot and direct backup folder opening on restore
+* Updated phone number rules and per-app language support
