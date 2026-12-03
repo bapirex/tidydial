@@ -18,7 +18,11 @@ private val releaseSigningEnv: Map<String, String>? = listOf(
 
 android {
     namespace = "net.evopoint.tidydial"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "net.evopoint.tidydial"
@@ -62,6 +66,14 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
+    }
+
+    lint {
+        // CodeQL's default autobuild runs the Gradle daemon on Java 17 while AGP 9.5+ requires
+        // Lint to execute on a JVM at least as new as targetCompatibility.
+        toolchain {
+            languageVersion.set(JavaLanguageVersion.of(21))
+        }
     }
 
     buildFeatures {
