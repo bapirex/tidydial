@@ -181,7 +181,7 @@ jobs:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: net.evopoint.tidydial
           releaseFiles: dist/tidydial-${{ env.VERSION_NAME }}.aab
-          track: internal
+          tracks: internal
           # Play accepts only draft releases until the app has been published once; set the
           # PLAY_RELEASE_STATUS variable on the release environment to "completed" after that.
           status: ${{ vars.PLAY_RELEASE_STATUS || 'draft' }}

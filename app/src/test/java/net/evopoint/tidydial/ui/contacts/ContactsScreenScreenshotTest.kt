@@ -24,6 +24,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import kotlinx.coroutines.flow.Flow
@@ -269,6 +270,7 @@ class ContactsScreenScreenshotTest {
         captureRoot("loading")
     }
 
+    @OptIn(ExperimentalRoborazziApi::class)
     @Test
     fun updating() {
         composeRule.mainClock.autoAdvance = false
@@ -279,6 +281,7 @@ class ContactsScreenScreenshotTest {
         captureScreenRoboImage(filePath = "$DIR/contacts_updating.png")
     }
 
+    @OptIn(ExperimentalRoborazziApi::class)
     @Test
     fun confirmDialog() {
         setScreen()
@@ -307,6 +310,7 @@ class ContactsScreenScreenshotTest {
     fun callSheetRtl() = captureCallSheet("call_sheet_rtl")
 
     /** The sheet that asks how to call Dana, over the list, once its entrance animation is done. */
+    @OptIn(ExperimentalRoborazziApi::class)
     private fun captureCallSheet(name: String, dark: Boolean = false) {
         val state = SampleData.uiState(entries = SampleData.mostlyTidyEntries, selection = emptySet())
         setScreen(state.copy(call = SampleData.callChoice), dark)

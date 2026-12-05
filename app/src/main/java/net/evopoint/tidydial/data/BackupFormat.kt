@@ -246,7 +246,7 @@ object BackupCodec {
     )
 
     /** A whole number (JSON numbers without a fraction), or null. */
-    private fun JSONObject.optInteger(key: String): Long? = when (val value = opt(key)) {
+    private fun JSONObject.optInteger(key: String): Long? = when (val value = opt(key) ?: return null) {
         is Int -> value.toLong()
         is Long -> value
         else -> null

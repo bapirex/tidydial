@@ -7,12 +7,10 @@ import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.ActivityInfo
-import android.content.pm.ApplicationInfo
-import android.content.pm.ResolveInfo
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
+import android.os.PatternMatcher
 import android.provider.ContactsContract
 import android.provider.ContactsContract.Data
 import android.provider.ContactsContract.RawContacts
@@ -102,7 +100,7 @@ class ContactsRepositoryCallOptionsTest {
             call(6, raw = 148, VIBER_VOICE, "+16465550144", "com.viber.voip"),
         )
         handle(2, MEET_AUDIO, "org.example.meet", label = "Meet", permission = Manifest.permission.RECORD_AUDIO)
-        handle(3, MEET_VIDEO, "org.example.meet", label = "Meet", exported = false)
+        handle(3, MEET_VIDEO, "org.example.meet", label = "Meet", exported = false, activity = "VideoCallActivity")
         // Threema has no app label here, so the account name is used.
         handle(4, "vnd.ch.threema.app.call", "org.example.threema", label = null)
         handle(6, VIBER_VOICE, "org.example.viber", label = "Viber", permission = "org.example.viber.permission.CALL")
@@ -322,25 +320,22 @@ class ContactsRepositoryCallOptionsTest {
         activity: String = "CallActivity",
         filterType: String? = null,
     ) {
-        // A chat is looked up in the app that handles the call, like an intent with a package.
-        val chatPackage = packageName.takeIf { activity == CHAT_ACTIVITY }
-        val info = ResolveInfo().apply {
-            filter = filterType?.let { type -> IntentFilter(Intent.ACTION_VIEW).apply { addDataType(type) } }
-            activityInfo = ActivityInfo().apply {
-                this.packageName = packageName
-                name = "$packageName.$activity"
-                this.exported = exported
-                this.permission = permission
-                applicationInfo = ApplicationInfo().apply {
-                    this.packageName = packageName
-                    nonLocalizedLabel = label
-                }
-            }
+        val packageManager = shadowOf(app.packageManager)
+        val component = ComponentName(packageName, "$packageName.$activity")
+        packageManager.addActivityIfNotPresent(component).apply {
+            this.exported = exported
+            this.permission = permission
+            applicationInfo.labelRes = 0
+            applicationInfo.nonLocalizedLabel = label
         }
-        val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(Uri.withAppendedPath(Data.CONTENT_URI, dataId.toString()), ITEM + mimeType)
-            .setPackage(chatPackage)
-        shadowOf(app.packageManager).addResolveInfoForIntent(intent, info)
+        val filter = IntentFilter(Intent.ACTION_VIEW).apply {
+            addCategory(Intent.CATEGORY_DEFAULT)
+            addDataScheme("content")
+            addDataAuthority(ContactsContract.AUTHORITY, null)
+            addDataPath("/data/$dataId", PatternMatcher.PATTERN_LITERAL)
+            addDataType(filterType ?: (ITEM + mimeType))
+        }
+        packageManager.addIntentFilterForActivity(component, filter)
     }
 
     private fun app(label: String, isVideo: Boolean, packageName: String, dataId: Long, mimeType: String) =
