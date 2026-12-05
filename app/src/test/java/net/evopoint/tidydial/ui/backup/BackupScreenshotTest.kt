@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import kotlinx.coroutines.flow.emptyFlow
@@ -215,6 +216,7 @@ class BackupScreenshotTest {
     private fun restoreState() = SampleData.uiState().copy(restore = SampleData.restoreConfirmation)
 
     /** The dialog over the list, once the entrance animations are done. */
+    @OptIn(ExperimentalRoborazziApi::class)
     private fun captureDialog(name: String, state: UiState, dark: Boolean = false) {
         setScreen(state, dark)
         composeRule.mainClock.advanceTimeBy(2_000)
